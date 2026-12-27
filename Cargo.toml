@@ -1,0 +1,10 @@
+[package]
+name = "aevum"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "aevum"
+path = "crates/aevum-agent/src/main.rs"
+
+[dependencies]
