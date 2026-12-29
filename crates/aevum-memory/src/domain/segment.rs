@@ -7,8 +7,6 @@ use super::id::{SegmentId, SpanId};
 /// 논점의 해결 여부와 별개로 관리하는 대화 구간의 상태.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SegmentState {
-    /// 발화가 가리키는 대상이 불분명해 확인을 기다리는 구간.
-    Pending,
     /// 같은 목표에 관한 대화를 이어갈 수 있는 구간.
     Open,
     /// 종료된 구간. 같은 목표를 재개하면 새 구간에서 이 구간을 참조한다.
@@ -49,13 +47,24 @@ impl SegmentSpan {
     }
 }
 
-/// 대화 구간을 생성할 수 없는 이유.
+/// 대화 구간을 생성하거나 변경할 수 없는 이유.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum SegmentError {
     #[error("대화 구간의 목표는 비어 있거나 공백으로만 이루어질 수 없습니다.")]
     EmptyGoal,
-    #[error("{0:?} 상태로는 대화 구간을 시작할 수 없습니다.")]
-    InvalidInitialState(SegmentState),
+    #[error("대화 구간을 {from:?} 상태에서 {to:?} 상태로 변경할 수 없습니다.")]
+    InvalidTransition {
+        from: SegmentState,
+        to: SegmentState,
+    },
+    #[error("{0:?} 상태에서는 대화 구간의 내용을 변경할 수 없습니다.")]
+    NotEditable(SegmentState),
+    #[error("구절 {0:?}은 이미 이 대화 구간에 포함되어 있습니다.")]
+    DuplicateSpan(SpanId),
+    #[error("진행 상황은 비어 있거나 공백으로만 이루어질 수 없습니다.")]
+    EmptyProgress,
+    #[error("남은 질문은 비어 있거나 공백으로만 이루어질 수 없습니다.")]
+    EmptyOpenQuestion,
 }
 
 /// 하나의 목표를 중심으로 대화의 진행 상황과 근거 구절을 묶은 구간.
@@ -70,17 +79,12 @@ pub struct Segment {
 }
 
 impl Segment {
-    /// 목표와 첫 구절을 지정해 임시 또는 열린 상태로 대화 구간을 시작한다.
+    /// 목표와 첫 구절을 지정해 새 대화 구간을 연다.
     pub fn new(
         id: SegmentId,
-        state: SegmentState,
         goal: impl Into<String>,
         first_span: SegmentSpan,
     ) -> Result<Self, SegmentError> {
-        if !matches!(state, SegmentState::Pending | SegmentState::Open) {
-            return Err(SegmentError::InvalidInitialState(state));
-        }
-
         let goal = goal.into();
         if goal.trim().is_empty() {
             return Err(SegmentError::EmptyGoal);
@@ -88,7 +92,7 @@ impl Segment {
 
         Ok(Self {
             id,
-            state,
+            state: SegmentState::Open,
             goal,
             progress: None,
             open_question: None,
@@ -118,5 +122,74 @@ impl Segment {
 
     pub fn spans(&self) -> &[SegmentSpan] {
         &self.spans
+    }
+
+    /// 열린 구간을 종료한다. 진행 상황과 남은 질문은 그대로 보존한다.
+    pub fn close(&mut self) -> Result<(), SegmentError> {
+        self.transition_to(SegmentState::Closed)
+    }
+
+    /// 분할이나 병합으로 이 구간이 교체되었음을 표시한다. 이후에는 상태를 변경할 수 없다.
+    pub fn supersede(&mut self) -> Result<(), SegmentError> {
+        self.transition_to(SegmentState::Superseded)
+    }
+
+    /// 구절을 맨 뒤에 추가한다. 같은 구간에서는 역할이 달라도 구절 식별자가 중복될 수 없다.
+    pub fn add_span(&mut self, span: SegmentSpan) -> Result<(), SegmentError> {
+        self.ensure_editable()?;
+        if self
+            .spans
+            .iter()
+            .any(|existing| existing.span_id == span.span_id)
+        {
+            return Err(SegmentError::DuplicateSpan(span.span_id));
+        }
+
+        self.spans.push(span);
+        Ok(())
+    }
+
+    /// 진행 상황을 갱신한다. `None`을 전달하면 기존 내용을 지운다.
+    pub fn update_progress(&mut self, progress: Option<String>) -> Result<(), SegmentError> {
+        self.ensure_editable()?;
+        if progress.as_ref().is_some_and(|text| text.trim().is_empty()) {
+            return Err(SegmentError::EmptyProgress);
+        }
+
+        self.progress = progress;
+        Ok(())
+    }
+
+    /// 남은 질문을 갱신한다. `None`을 전달하면 기존 질문을 지운다.
+    pub fn update_open_question(&mut self, question: Option<String>) -> Result<(), SegmentError> {
+        self.ensure_editable()?;
+        if question.as_ref().is_some_and(|text| text.trim().is_empty()) {
+            return Err(SegmentError::EmptyOpenQuestion);
+        }
+
+        self.open_question = question;
+        Ok(())
+    }
+
+    fn transition_to(&mut self, to: SegmentState) -> Result<(), SegmentError> {
+        use SegmentState::{Closed, Open, Superseded};
+
+        let from = self.state;
+        match (from, to) {
+            (Open, Closed) | (Open | Closed, Superseded) => {
+                self.state = to;
+                Ok(())
+            }
+            _ => Err(SegmentError::InvalidTransition { from, to }),
+        }
+    }
+
+    fn ensure_editable(&self) -> Result<(), SegmentError> {
+        match self.state {
+            SegmentState::Open => Ok(()),
+            SegmentState::Closed | SegmentState::Superseded => {
+                Err(SegmentError::NotEditable(self.state))
+            }
+        }
     }
 }
