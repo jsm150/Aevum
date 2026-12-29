@@ -1,8 +1,13 @@
-//! 대화의 목표를 기준으로 구간의 시작, 이어짐, 종료와 재분할 규칙을 정의한다.
+//! 대화의 목표를 기준으로 구간의 생성, 갱신, 종료와 분할·병합 규칙을 정의한다.
 
-use thiserror::Error;
+mod error;
+mod merge;
+mod split;
 
 use super::id::{SegmentId, SpanId};
+pub use error::{SegmentContentError, SegmentError, SegmentReplacementError, SegmentStateError};
+pub use merge::MergeSpec;
+pub use split::SplitPart;
 
 /// 논점의 해결 여부와 별개로 관리하는 대화 구간의 상태.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -11,8 +16,6 @@ pub enum SegmentState {
     Open,
     /// 종료된 구간. 같은 목표를 재개하면 새 구간에서 이 구간을 참조한다.
     Closed,
-    /// 분할이나 병합으로 대체된 이전 구간.
-    Superseded,
 }
 
 /// 대화 구간에서 구절이 맡는 역할.
@@ -47,26 +50,6 @@ impl SegmentSpan {
     }
 }
 
-/// 대화 구간을 생성하거나 변경할 수 없는 이유.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-pub enum SegmentError {
-    #[error("대화 구간의 목표는 비어 있거나 공백으로만 이루어질 수 없습니다.")]
-    EmptyGoal,
-    #[error("대화 구간을 {from:?} 상태에서 {to:?} 상태로 변경할 수 없습니다.")]
-    InvalidTransition {
-        from: SegmentState,
-        to: SegmentState,
-    },
-    #[error("{0:?} 상태에서는 대화 구간의 내용을 변경할 수 없습니다.")]
-    NotEditable(SegmentState),
-    #[error("구절 {0:?}은 이미 이 대화 구간에 포함되어 있습니다.")]
-    DuplicateSpan(SpanId),
-    #[error("진행 상황은 비어 있거나 공백으로만 이루어질 수 없습니다.")]
-    EmptyProgress,
-    #[error("남은 질문은 비어 있거나 공백으로만 이루어질 수 없습니다.")]
-    EmptyOpenQuestion,
-}
-
 /// 하나의 목표를 중심으로 대화의 진행 상황과 근거 구절을 묶은 구간.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {
@@ -86,18 +69,27 @@ impl Segment {
         first_span: SegmentSpan,
     ) -> Result<Self, SegmentError> {
         let goal = goal.into();
-        if goal.trim().is_empty() {
-            return Err(SegmentError::EmptyGoal);
-        }
+        Self::validate_goal(&goal)?;
+        Ok(Self::from_validated_parts(id, goal, vec![first_span]))
+    }
 
-        Ok(Self {
+    fn validate_goal(goal: &str) -> Result<(), SegmentContentError> {
+        if goal.trim().is_empty() {
+            return Err(SegmentContentError::EmptyGoal);
+        }
+        Ok(())
+    }
+
+    /// 일반 생성과 분할·병합 모두 새 목표에 맞춰 진행 상황과 남은 질문을 비운다.
+    fn from_validated_parts(id: SegmentId, goal: String, spans: Vec<SegmentSpan>) -> Self {
+        Self {
             id,
             state: SegmentState::Open,
             goal,
             progress: None,
             open_question: None,
-            spans: vec![first_span],
-        })
+            spans,
+        }
     }
 
     pub fn id(&self) -> SegmentId {
@@ -126,12 +118,15 @@ impl Segment {
 
     /// 열린 구간을 종료한다. 진행 상황과 남은 질문은 그대로 보존한다.
     pub fn close(&mut self) -> Result<(), SegmentError> {
-        self.transition_to(SegmentState::Closed)
-    }
-
-    /// 분할이나 병합으로 이 구간이 교체되었음을 표시한다. 이후에는 상태를 변경할 수 없다.
-    pub fn supersede(&mut self) -> Result<(), SegmentError> {
-        self.transition_to(SegmentState::Superseded)
+        if self.state == SegmentState::Closed {
+            return Err(SegmentStateError::InvalidTransition {
+                from: self.state,
+                to: SegmentState::Closed,
+            }
+            .into());
+        }
+        self.state = SegmentState::Closed;
+        Ok(())
     }
 
     /// 구절을 맨 뒤에 추가한다. 같은 구간에서는 역할이 달라도 구절 식별자가 중복될 수 없다.
@@ -142,7 +137,7 @@ impl Segment {
             .iter()
             .any(|existing| existing.span_id == span.span_id)
         {
-            return Err(SegmentError::DuplicateSpan(span.span_id));
+            return Err(SegmentContentError::DuplicateSpan(span.span_id).into());
         }
 
         self.spans.push(span);
@@ -153,7 +148,7 @@ impl Segment {
     pub fn update_progress(&mut self, progress: Option<String>) -> Result<(), SegmentError> {
         self.ensure_editable()?;
         if progress.as_ref().is_some_and(|text| text.trim().is_empty()) {
-            return Err(SegmentError::EmptyProgress);
+            return Err(SegmentContentError::EmptyProgress.into());
         }
 
         self.progress = progress;
@@ -164,32 +159,17 @@ impl Segment {
     pub fn update_open_question(&mut self, question: Option<String>) -> Result<(), SegmentError> {
         self.ensure_editable()?;
         if question.as_ref().is_some_and(|text| text.trim().is_empty()) {
-            return Err(SegmentError::EmptyOpenQuestion);
+            return Err(SegmentContentError::EmptyOpenQuestion.into());
         }
 
         self.open_question = question;
         Ok(())
     }
 
-    fn transition_to(&mut self, to: SegmentState) -> Result<(), SegmentError> {
-        use SegmentState::{Closed, Open, Superseded};
-
-        let from = self.state;
-        match (from, to) {
-            (Open, Closed) | (Open | Closed, Superseded) => {
-                self.state = to;
-                Ok(())
-            }
-            _ => Err(SegmentError::InvalidTransition { from, to }),
-        }
-    }
-
-    fn ensure_editable(&self) -> Result<(), SegmentError> {
+    fn ensure_editable(&self) -> Result<(), SegmentStateError> {
         match self.state {
             SegmentState::Open => Ok(()),
-            SegmentState::Closed | SegmentState::Superseded => {
-                Err(SegmentError::NotEditable(self.state))
-            }
+            SegmentState::Closed => Err(SegmentStateError::NotEditable(self.state)),
         }
     }
 }

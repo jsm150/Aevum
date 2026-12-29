@@ -1,5 +1,6 @@
 use aevum_memory::{
-    Segment, SegmentError, SegmentId, SegmentSpan, SegmentSpanRole, SegmentState, SpanId,
+    Segment, SegmentContentError, SegmentError, SegmentId, SegmentSpan, SegmentSpanRole,
+    SegmentState, SegmentStateError, SpanId,
 };
 
 fn segment_with_span(span: SegmentSpan) -> Segment {
@@ -49,14 +50,17 @@ fn new_segment_starts_open_with_its_goal_and_first_span() {
     assert_eq!(segment.open_question(), None);
 }
 
-// 목표가 비어 있거나 공백뿐이면 구간을 생성하지 않고 빈 목표 오류를 반환한다.
+// 목표가 비어 있거나 공백뿐이면 구간 생성이 실패하고 내용 오류 중 빈 목표로 분류된다.
 #[test]
 fn new_segment_rejects_blank_goals() {
     let first_span = SegmentSpan::new(SpanId::new(42), SegmentSpanRole::Evidence);
 
     for goal in ["", " ", "\t\n\u{3000}"] {
         let result = Segment::new(SegmentId::new(1), goal, first_span);
-        assert_eq!(result, Err(SegmentError::EmptyGoal));
+        assert_eq!(
+            result,
+            Err(SegmentError::Content(SegmentContentError::EmptyGoal))
+        );
     }
 }
 
@@ -79,7 +83,7 @@ fn segments_preserve_span_order_and_assign_roles_independently() {
     assert_eq!(cost.spans(), &[first, evidence, counterexample]);
 }
 
-// 첫 구절이나 나중에 추가한 구절을 다시 넣으면 역할에 관계없이 중복 오류가 발생하고 구간이 유지된다.
+// 같은 구절을 다시 넣으면 역할에 관계없이 중복 식별자를 담은 내용 오류를 반환하고 구간을 보존한다.
 #[test]
 fn duplicate_span_ids_leave_the_segment_unchanged() {
     let first = SegmentSpan::new(SpanId::new(42), SegmentSpanRole::Evidence);
@@ -94,13 +98,15 @@ fn duplicate_span_ids_leave_the_segment_unchanged() {
     ] {
         assert_eq!(
             segment.add_span(duplicate),
-            Err(SegmentError::DuplicateSpan(duplicate.span_id()))
+            Err(SegmentError::Content(SegmentContentError::DuplicateSpan(
+                duplicate.span_id()
+            )))
         );
         assert_eq!(segment, before);
     }
 }
 
-// 열린 구간에서 진행 상황과 남은 질문은 독립적으로 갱신되며 두 항목을 모두 지우면 초기 내용으로 돌아간다.
+// 진행 상황과 남은 질문을 독립적으로 갱신한 뒤 모두 지우면 구간이 초기 상태로 돌아간다.
 #[test]
 fn progress_and_open_question_can_be_replaced_and_cleared_independently() {
     let first = SegmentSpan::new(SpanId::new(42), SegmentSpanRole::Evidence);
@@ -136,7 +142,23 @@ fn progress_and_open_question_can_be_replaced_and_cleared_independently() {
     assert_eq!(segment, initial);
 }
 
-// 진행 상황이나 남은 질문에 빈 문자열 또는 공백만 전달하면 해당 항목의 오류를 반환하고 이전 내용을 보존한다.
+// 같은 진행 상황과 남은 질문을 다시 기록하면 구간 전체가 그대로 유지된다.
+#[test]
+fn repeated_updates_leave_the_segment_unchanged() {
+    let mut segment = segment_with_progress_and_question();
+    let before = segment.clone();
+
+    segment
+        .update_progress(before.progress().map(str::to_owned))
+        .unwrap();
+    segment
+        .update_open_question(before.open_question().map(str::to_owned))
+        .unwrap();
+
+    assert_eq!(segment, before);
+}
+
+// 진행 상황이나 남은 질문이 비어 있거나 공백뿐이면 항목별 내용 오류를 반환하고 이전 내용을 보존한다.
 #[test]
 fn blank_updates_leave_the_segment_unchanged() {
     let first = SegmentSpan::new(SpanId::new(42), SegmentSpanRole::Evidence);
@@ -152,12 +174,14 @@ fn blank_updates_leave_the_segment_unchanged() {
     for text in ["", " ", "\t\n\u{3000}"] {
         assert_eq!(
             segment.update_progress(Some(text.into())),
-            Err(SegmentError::EmptyProgress)
+            Err(SegmentError::Content(SegmentContentError::EmptyProgress))
         );
         assert_eq!(segment, before);
         assert_eq!(
             segment.update_open_question(Some(text.into())),
-            Err(SegmentError::EmptyOpenQuestion)
+            Err(SegmentError::Content(
+                SegmentContentError::EmptyOpenQuestion
+            ))
         );
         assert_eq!(segment, before);
     }
@@ -194,65 +218,36 @@ fn closing_preserves_progress_and_the_open_question() {
     assert_eq!(segment.spans(), before.spans());
 }
 
-// 열리거나 닫힌 구간을 교체하면 기존 식별자와 목표, 진행 상황, 질문, 근거 구절이 보존된다.
+// 닫힌 구간을 다시 닫으면 상태 전이 오류가 발생하고 구간이 그대로 유지된다.
 #[test]
-fn superseding_preserves_the_original_segment() {
-    let open = segment_with_progress_and_question();
-    let mut closed = open.clone();
-    closed.close().unwrap();
+fn closing_a_closed_segment_preserves_the_segment() {
+    let mut segment = segment_with_progress_and_question();
+    segment.close().unwrap();
+    let before = segment.clone();
 
-    for mut segment in [open, closed] {
-        let before = segment.clone();
-        segment.supersede().unwrap();
-
-        assert_eq!(segment.state(), SegmentState::Superseded);
-        assert_eq!(segment.id(), before.id());
-        assert_eq!(segment.goal(), before.goal());
-        assert_eq!(segment.progress(), before.progress());
-        assert_eq!(segment.open_question(), before.open_question());
-        assert_eq!(segment.spans(), before.spans());
-    }
+    assert_eq!(
+        segment.close(),
+        Err(SegmentError::State(SegmentStateError::InvalidTransition {
+            from: SegmentState::Closed,
+            to: SegmentState::Closed,
+        }))
+    );
+    assert_eq!(segment, before);
 }
 
-// 이미 닫힌 구간을 다시 닫거나 교체된 구간의 상태를 바꾸면 전이 오류를 반환하고 구간 전체가 유지된다.
+// 닫힌 구간에 구절을 추가하거나 내용을 갱신하면 편집 불가 오류를 반환하고 기존 내용을 보존한다.
 #[test]
-fn invalid_transitions_report_both_states_and_preserve_the_segment() {
-    use SegmentState::{Closed, Superseded};
+fn closed_segments_reject_content_changes() {
+    let mut segment = segment_with_progress_and_question();
+    segment.close().unwrap();
+    let before = segment.clone();
+    let error = Err(SegmentError::State(SegmentStateError::NotEditable(
+        SegmentState::Closed,
+    )));
+    let span = SegmentSpan::new(SpanId::new(2), SegmentSpanRole::Context);
 
-    let mut closed = segment_with_progress_and_question();
-    closed.close().unwrap();
-    let mut superseded = closed.clone();
-    superseded.supersede().unwrap();
-
-    for mut segment in [closed, superseded] {
-        let before = segment.clone();
-        let from = segment.state();
-        let invalid = |to| Err(SegmentError::InvalidTransition { from, to });
-
-        assert_eq!(segment.close(), invalid(Closed));
-        if from == Superseded {
-            assert_eq!(segment.supersede(), invalid(Superseded));
-        }
-        assert_eq!(segment, before);
-    }
-}
-
-// 구간을 닫거나 교체한 뒤 구절 추가, 진행 상황 갱신, 질문 삭제를 시도하면 모두 거부되고 내용이 유지된다.
-#[test]
-fn closed_and_superseded_segments_reject_content_changes() {
-    let mut closed = segment_with_progress_and_question();
-    closed.close().unwrap();
-    let mut superseded = closed.clone();
-    superseded.supersede().unwrap();
-
-    for mut segment in [closed, superseded] {
-        let before = segment.clone();
-        let error = Err(SegmentError::NotEditable(segment.state()));
-        let span = SegmentSpan::new(SpanId::new(2), SegmentSpanRole::Context);
-
-        assert_eq!(segment.add_span(span), error);
-        assert_eq!(segment.update_progress(Some("비용을 확인함".into())), error);
-        assert_eq!(segment.update_open_question(None), error);
-        assert_eq!(segment, before);
-    }
+    assert_eq!(segment.add_span(span), error);
+    assert_eq!(segment.update_progress(Some("비용을 확인함".into())), error);
+    assert_eq!(segment.update_open_question(None), error);
+    assert_eq!(segment, before);
 }
