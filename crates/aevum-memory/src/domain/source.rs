@@ -2,7 +2,22 @@
 
 use std::time::SystemTime;
 
-use super::id::SourceId;
+/// 하나의 불변 원문을 가리키는 식별자.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SourceId(u64);
+
+impl SourceId {
+    /// 원문 식별자를 생성한다.
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+impl From<SourceId> for u64 {
+    fn from(id: SourceId) -> Self {
+        id.0
+    }
+}
 
 /// 원문을 작성하거나 생성한 주체.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

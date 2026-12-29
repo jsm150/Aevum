@@ -2,7 +2,6 @@
 
 pub(crate) mod claim;
 pub(crate) mod entity;
-pub(crate) mod id;
 pub(crate) mod issue;
 pub(crate) mod policy;
 pub(crate) mod progress;

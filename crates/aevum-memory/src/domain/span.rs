@@ -4,8 +4,24 @@ use std::ops::Range;
 
 use thiserror::Error;
 
-use super::id::{SourceId, SpanId};
-use super::source::Source;
+use super::source::{Source, SourceId};
+
+/// 원문에 속한 근거 구절의 식별자.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SpanId(u64);
+
+impl SpanId {
+    /// 근거 구절 식별자를 생성한다.
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+impl From<SpanId> for u64 {
+    fn from(id: SpanId) -> Self {
+        id.0
+    }
+}
 
 /// 원문에서 구절이 쓰인 형식.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

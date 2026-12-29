@@ -4,10 +4,27 @@ mod error;
 mod merge;
 mod split;
 
-use super::id::{SegmentId, SpanId};
+use super::span::SpanId;
 pub use error::{SegmentContentError, SegmentError, SegmentReplacementError, SegmentStateError};
 pub use merge::MergeSpec;
 pub use split::SplitPart;
+
+/// 하나의 목표를 중심으로 묶은 대화 구간의 식별자.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SegmentId(u64);
+
+impl SegmentId {
+    /// 대화 구간 식별자를 생성한다.
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+}
+
+impl From<SegmentId> for u64 {
+    fn from(id: SegmentId) -> Self {
+        id.0
+    }
+}
 
 /// 논점의 해결 여부와 별개로 관리하는 대화 구간의 상태.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
