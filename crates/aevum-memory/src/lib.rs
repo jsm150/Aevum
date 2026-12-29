@@ -4,6 +4,7 @@ mod application;
 mod domain;
 mod infra;
 
-pub use domain::id::{SourceId, SpanId};
+pub use domain::id::{SegmentId, SourceId, SpanId};
+pub use domain::segment::{Segment, SegmentError, SegmentSpan, SegmentSpanRole, SegmentState};
 pub use domain::source::{Source, SourceMetadata, Speaker};
 pub use domain::span::{InvalidSpanRange, Span, SpanError, SpanKind};
