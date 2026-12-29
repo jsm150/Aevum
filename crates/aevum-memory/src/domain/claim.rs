@@ -1,10 +1,14 @@
-//! 하나의 주장을 자연어로 기록하고 화자, 발화 유형과 원문 근거를 보존한다.
+//! 자연어 주장에 화자, 발화 유형, 원문 근거, 적용 기간과 기록 시각을 보존한다.
+
+mod validity;
 
 use std::collections::HashSet;
+use std::time::SystemTime;
 
 use thiserror::Error;
 
 use super::{source::Speaker, span::SpanId};
+pub use validity::{InvalidValidityRange, Validity};
 
 /// 원문 근거를 바탕으로 기록한 주장의 식별자.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -84,16 +88,21 @@ pub struct Claim {
     act: ClaimAct,
     content: String,
     evidence: Vec<ClaimSpan>,
+    validity: Option<Validity>,
+    recorded_at: SystemTime,
 }
 
 impl Claim {
     /// 필수 근거가 하나 이상 있어야 하며 같은 구절은 한 번만 연결할 수 있다.
+    /// 소급 적용과 예약 변경을 허용하므로 적용 시작과 기록 시각의 선후를 제한하지 않는다.
     pub fn new(
         id: ClaimId,
         speaker: Speaker,
         act: ClaimAct,
         content: impl Into<String>,
         evidence: Vec<ClaimSpan>,
+        validity: Option<Validity>,
+        recorded_at: SystemTime,
     ) -> Result<Self, ClaimError> {
         let content = content.into();
         if content.trim().is_empty() {
@@ -119,6 +128,8 @@ impl Claim {
             act,
             content,
             evidence,
+            validity,
+            recorded_at,
         })
     }
 
@@ -141,6 +152,21 @@ impl Claim {
 
     pub fn evidence(&self) -> &[ClaimSpan] {
         &self.evidence
+    }
+
+    /// 근거에서 확인한 적용 기간. 기간을 특정할 수 없거나 필요하지 않으면 `None`이다.
+    pub fn validity(&self) -> Option<Validity> {
+        self.validity
+    }
+
+    /// 시스템에 이 주장이 반영된 시각. 발화 시각은 원문에서 확인한다.
+    pub fn recorded_at(&self) -> SystemTime {
+        self.recorded_at
+    }
+
+    /// 기준 시각까지 이 주장이 기록되었는지 확인한다. 적용 기간과 후속 변경은 별도로 판단한다.
+    pub fn was_recorded_by(&self, known_at: SystemTime) -> bool {
+        self.recorded_at <= known_at
     }
 }
 

@@ -108,21 +108,24 @@ S2와 S3는 같은 논점에 연결한다. 아래 분류 예에서는 동의한 
 
 `Claim::new`는 빈 본문과 공백뿐인 본문을 거부하고 유효한 본문은 그대로 보존한다. `evidence`에는 필수 근거가 하나 이상 있어야 한다. 한 주장 안에서 같은 `SpanId`는 역할이 달라도 한 번만 연결한다. 애플리케이션은 원문을 대조해 화자와 지시 대상, 적용 범위가 정확한지 확인한다.
 
-### 세 가지 시점
+### 발화 시각, 적용 기간, 기록 시각
 
-- `said_at`은 원본 발화 시각이다.
-- `valid_from / valid_to`는 해당 결정이 적용되는 구간이다.
-- `recorded_from / recorded_to`는 시스템이 해당 버전을 알고 있었던 구간이다.
+- `SourceMetadata::said_at`은 원문을 발화한 시각이다. 여러 원문이 한 주장의 근거가 될 수 있으므로 각 원문에서 확인한다.
+- `Claim::validity()`는 근거로 확인한 적용 기간이다. `Validity::contains(at)`은 시작 시각을 포함하고 종료 시각을 제외한다. 종료 시각을 지정한다면 시작 시각보다 뒤여야 한다.
+- `Claim::recorded_at()`은 시스템이 주장을 반영한 시각이다. `Claim::was_recorded_by(known_at)`은 기록 시각이 기준 시각과 같거나 앞서면 참이다. 소급 적용과 예약 변경 모두 가능하다.
 
-구간은 시작을 포함하고 끝을 제외한다. 예를 들어 1일에 혼합 검색으로 결정하고, 8일에 “5일부터 PPR로 변경했다”고 처음 알렸다면 다음 버전들을 보관한다.
+적용 기간이 필요 없거나 특정할 수 없으면 `validity`를 `None`으로 둔다. 이 경우 시간 정보만으로 적용 여부를 확정할 수 없다. 시작만 확인되면 `Some(Validity::new(from, None)?)`으로 표현한다. 날짜만 알면 원문에 나온 정밀도와 시간대를 보존하고, 경계가 불분명할 때는 임의의 시각을 넣지 않는다.
 
-| 값 | 적용 기간 | 기록 기간 | 의미 |
+예를 들어 1일에 혼합 검색을 결정했고, 8일에 “5일부터 PPR로 변경했다”고 처음 알렸다고 하자. 아래 표에서는 시간 경계가 확인됐다고 가정하고 일 단위로 표시한다.
+
+| 주장 | 근거에 명시된 적용 기간 | 기록 시각 | 변경 관계 |
 |---|---|---|---|
-| 혼합 검색 | [1, ∞) | [1, 8) | 8일 전에 알고 있던 정보 |
-| 혼합 검색 | [1, 5) | [8, ∞) | 변경을 반영한 과거 |
-| PPR | [5, ∞) | [8, ∞) | 변경을 반영한 이후 |
+| A. 혼합 검색을 사용한다. | [1, ∞) | 1일 | 없음 |
+| B. 5일부터 PPR을 사용한다. | [5, ∞) | 8일 | 8일에 B에서 A로 `SUPERSEDES` 연결 |
 
-`at=5, known_at=7`이면 혼합 검색, `at=5, known_at=8`이면 PPR이다. 5일에 관한 질문이라도 “그때 알고 있었던 것”과 “현재 정보로 재구성한 당시 상태”는 다르다. 적용일이 미래라면 현재 변경과 예약 변경도 나눠서 조회한다. 사용자가 실제 시행 날짜를 말하지 않았다면 소급 날짜를 만들어 넣지 않는다. 날짜만 알면 정밀도와 시간대를 보존한다.
+A의 적용 기간은 그대로 보존한다. 조회할 때는 `known_at`까지 기록된 주장과 관계를 대상으로 `at`에 적용되는 변경을 판단한다. `at=5, known_at=7`이면 A만 기록되어 있어 혼합 검색이다. `at=5, known_at=8`이면 B가 A를 대체해 PPR이다. `at=3, known_at=8`이면 B의 적용 전이므로 혼합 검색이다.
+
+이 결과를 재구성하려면 주장에 연결된 근거와 관계가 언제 추가·정정·무효화됐는지도 보존해야 한다. 개별 주장의 기간 포함 여부와 기록 여부만으로 최종 상태를 결정할 수 없다.
 
 이전 결정을 변경한 경우, 처음부터 잘못 기록한 것을 정정한 경우, 결정 자체를 철회한 경우도 분리한다. 철회 후 대체 결정이 없다면 기존 값으로 돌아갔다고 가정하지 않는다. 명시적 우선관계를 정할 수 없는 상충 후보는 함께 제시한다.
 
@@ -137,11 +140,10 @@ segment(segment_id, state, goal, progress, open_question, from_seq, to_seq)
 segment_span(segment_id, span_id, role, ordinal)
 issue(issue_id, title, resolution)
 issue_segment(issue_id, segment_id)
-relation(src_kind, src_id, dst_kind, dst_id, kind, evidence_span_id, basis)
-claim_rev(claim_id, rev, content, speaker, act,
-          valid_from, valid_to, recorded_from, recorded_to)
-claim_span(claim_id, rev, span_id, role, ordinal)
-index_entry(target_kind, target_id, target_rev, index_version, text_key, embedding)
+relation(src_kind, src_id, dst_kind, dst_id, kind, evidence_span_id, basis, recorded_at)
+claim(claim_id, content, speaker, act, valid_from, valid_to, recorded_at)
+claim_span(claim_id, span_id, role, ordinal, recorded_at)
+index_entry(target_kind, target_id, index_version, text_key, embedding)
 outbox(job_id, source_id, stage, pipeline_version, status)
 ```
 
@@ -151,9 +153,9 @@ outbox(job_id, source_id, stage, pipeline_version, status)
 - `claim_id`는 하나의 주장을 식별하며 Rust에서는 `ClaimId`로 표현한다. `claim_span`은 구간 경계가 바뀌어도 근거가 유지되도록 `SpanId`로 원문 구절을 참조한다.
 - `claim_span.role`은 `ClaimSpanRole`로 표현한다. 필수 근거(`Required`)가 여러 개면 모두 필요하다. 예를 들어 “그걸로 하자”에서 선택 대상을 특정하려면 앞서 선택지를 제시한 구절과 선택한 구절이 함께 필요하다. 다른 발화에서 같은 결정을 독립적으로 재확인하면 보강 근거(`Corroborating`)로 연결한다. 배경 설명(`Context`)은 독립 근거로 세지 않는다.
 - `relation`은 양 끝의 유형과 ID로 대화 구간이나 주장을 연결한다. `CONTINUES`는 새 구간에서 이전 구간으로, `REFERENCES`는 참조하는 쪽에서 대상으로 향한다. 대체·정정·철회는 새 주장에서 대상 주장으로 연결하며 역방향 조회도 지원한다. 유사성은 탐색 후보라는 표시를 남기며, 원인이나 사용자 의도라는 주장으로 승격하지 않는다.
-- 원문과 구간은 각각 `source_id`와 `segment_id`로 식별한다. `index_entry.target_rev`는 특정 주장 이력을 가리킬 때만 기록한다.
+- `claim.recorded_at`은 필수다. 적용 기간이 없으면 `valid_from`과 `valid_to`를 모두 비운다. 종료 시각만 지정할 수는 없다. 결정이 바뀌면 새 `claim_id`를 발급하고 이전 주장과 연결한다.
 - `segment.state`는 열림·닫힘을 나타낸다. 새 구간은 항상 열린 상태로 시작한다. `issue.resolution`은 미결·해결·보류를 나타낸다. 각각 독립적으로 갱신한다.
-- `claim_rev.act`는 `ClaimAct`로 질문·요청·제안·동의·결정·정정·철회·관측을 구분한다. 화자(`Speaker`)와 발화 유형을 별도로 기록해 비서의 제안, 사용자의 결정, 도구의 실행 관측을 구별한다.
+- `claim.act`는 `ClaimAct`로 질문·요청·제안·동의·결정·정정·철회·관측을 구분한다. 화자(`Speaker`)와 발화 유형을 별도로 기록해 비서의 제안, 사용자의 결정, 도구의 실행 관측을 구별한다.
 - 우선 인덱스는 스레드별 메시지 순서, 원문에서 파생물로 가는 역참조, 주장별 이력과 대체 관계의 양방향 조회, 원문·구간·주장의 텍스트 검색이다. 임베딩은 동일 모델 버전 내에서 비교한다. `issue`와 그래프 관계는 후속 단계에서 추가해도 된다.
 
 동시 쓰기에서는 갱신 직전에 처리 위치와 세대를 확인한다. 원문 분석 작업의 중복 방지 키는 `(source_id, stage, pipeline_version)`으로 둔다. 정정이 끝나기 전에 예전 색인이 조회되면 최신 상태가 왜곡되므로, 먼저 영향받은 주장을 갱신 중으로 표시하고 캐시를 무효화한다. 새 상태와 색인의 세대가 일치한 뒤 표시를 해제한다.
@@ -182,7 +184,7 @@ outbox(job_id, source_id, stage, pipeline_version, status)
 
 `resolve`는 `search` 등으로 찾은 주장 ID에서 출발해 대체·정정·철회 관계를 양방향으로 따라간다. 연결된 후속 결정은 검색 순위에서 빠져도 확인한다. 화자, 발화 유형, 근거와 적용 시점을 대조해 확인한 범위에서 확정·미확인·충돌·갱신 중을 구분한다. 검색에서 누락되고 관계로도 연결되지 않은 변경은 발견하지 못할 수 있다. 근거가 불충분하거나 적용 범위가 모호하면 미확인으로 남긴다.
 
-`search`와 `list`는 각각 순위가 있는 표본과 지정 범위의 열거다. `list`는 저장되어 색인된 항목만 열거할 수 있다. 둘 다 `truncated`, `next_cursor`, `indexed_through`를 제공한다. 탐색 후보나 목록에는 필요할 때만 짧은 원문을 포함한다. 원문과 구간은 ID로 참조하고, 주장은 조회 시점의 버전도 함께 표시한다. 권한 축소와 삭제는 이전 커서로도 우회할 수 없게 한다.
+`search`와 `list`는 각각 순위가 있는 표본과 지정 범위의 열거다. `list`는 저장되어 색인된 항목만 열거할 수 있다. 둘 다 `truncated`, `next_cursor`, `indexed_through`를 제공한다. 탐색 후보나 목록에는 필요할 때만 짧은 원문을 포함한다. 원문과 구간은 ID로 참조하고, 주장은 ID와 적용 기간, 기록 시각을 함께 표시한다. 권한 축소와 삭제는 이전 커서로도 우회할 수 없게 한다.
 
 ### 실제로 모델이 받는 첫 탐색 결과의 예
 

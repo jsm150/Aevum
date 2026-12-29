@@ -1,5 +1,8 @@
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
 use aevum_memory::{
-    Claim, ClaimAct, ClaimError, ClaimId, ClaimSpan, ClaimSpanRole, SpanId, Speaker,
+    Claim, ClaimAct, ClaimError, ClaimId, ClaimSpan, ClaimSpanRole, InvalidValidityRange, SpanId,
+    Speaker, Validity,
 };
 
 fn decision(content: &str, evidence: Vec<ClaimSpan>) -> Result<Claim, ClaimError> {
@@ -9,6 +12,8 @@ fn decision(content: &str, evidence: Vec<ClaimSpan>) -> Result<Claim, ClaimError
         ClaimAct::Decision,
         content,
         evidence,
+        None,
+        UNIX_EPOCH,
     )
 }
 
@@ -40,6 +45,8 @@ fn proposal_and_decision_can_share_a_span() {
         ClaimAct::Proposal,
         text,
         vec![proposal_span],
+        None,
+        UNIX_EPOCH,
     )
     .unwrap();
     let adopted = decision(text, vec![proposal_span, reply]).unwrap();
@@ -104,4 +111,99 @@ fn duplicate_span_ids_are_rejected_regardless_of_role() {
             Err(ClaimError::DuplicateSpan(id))
         );
     }
+}
+
+fn day(n: u64) -> SystemTime {
+    UNIX_EPOCH + Duration::from_secs(n * 86_400)
+}
+
+// 종료 시각이 있는 적용 기간은 시작 시각을 포함하고 종료 시각과 범위 밖의 시각을 제외한다.
+#[test]
+fn validity_includes_start_and_excludes_end() {
+    let validity = Validity::new(day(5), Some(day(8))).unwrap();
+
+    assert_eq!(validity.from(), day(5));
+    assert_eq!(validity.to(), Some(day(8)));
+    assert!(!validity.contains(day(4)));
+    assert!(validity.contains(day(5)));
+    assert!(validity.contains(day(7)));
+    assert!(!validity.contains(day(8)));
+    assert!(!validity.contains(day(9)));
+}
+
+// 종료 시각을 지정하지 않으면 시작 시각부터 이후의 모든 시각을 포함한다.
+#[test]
+fn open_ended_validity_starts_at_the_given_time() {
+    let validity = Validity::new(day(5), None).unwrap();
+
+    assert_eq!(validity.to(), None);
+    assert!(!validity.contains(day(4)));
+    assert!(validity.contains(day(5)));
+    assert!(validity.contains(day(365)));
+}
+
+// 종료 시각이 시작 시각과 같거나 더 이르면 두 시각을 담은 범위 오류를 반환한다.
+#[test]
+fn empty_and_reversed_validity_ranges_are_rejected() {
+    let from = day(5);
+    for to in [day(5), day(4)] {
+        assert_eq!(
+            Validity::new(from, Some(to)),
+            Err(InvalidValidityRange { from, to })
+        );
+    }
+}
+
+// 적용 기간을 지정하지 않은 결정은 기록 시각을 보존하고 적용 시작을 임의로 정하지 않는다.
+#[test]
+fn missing_validity_is_not_inferred_from_recording_time() {
+    let span = ClaimSpan::new(SpanId::new(1), ClaimSpanRole::Required);
+    let claim = decision("Aevum v1은 임베딩 검색을 사용한다.", vec![span]).unwrap();
+
+    assert_eq!(claim.validity(), None);
+    assert_eq!(claim.recorded_at(), UNIX_EPOCH);
+}
+
+// 5일부터 적용된 결정을 8일에 기록하면 5일은 적용 기간에 속하고 기록 여부는 8일부터 참이다.
+#[test]
+fn retroactive_decision_is_known_only_from_the_recording_time() {
+    let validity = Validity::new(day(5), None).unwrap();
+    let claim = Claim::new(
+        ClaimId::new(2),
+        Speaker::User,
+        ClaimAct::Decision,
+        "Aevum은 5일부터 PPR을 사용한다.",
+        vec![ClaimSpan::new(SpanId::new(2), ClaimSpanRole::Required)],
+        Some(validity),
+        day(8),
+    )
+    .unwrap();
+
+    assert_eq!(claim.recorded_at(), day(8));
+    assert_eq!(claim.validity(), Some(validity));
+    assert!(claim.validity().unwrap().contains(day(5)));
+    assert!(!claim.was_recorded_by(day(7)));
+    assert!(claim.was_recorded_by(day(8)));
+    assert!(claim.was_recorded_by(day(9)));
+}
+
+// 미래에 적용할 결정을 미리 기록하면 기록 시점에는 적용되지 않고 지정한 기간에만 적용된다.
+#[test]
+fn scheduled_decision_is_recorded_before_its_start() {
+    let claim = Claim::new(
+        ClaimId::new(3),
+        Speaker::User,
+        ClaimAct::Decision,
+        "5일부터 7일까지 알림을 끈다.",
+        vec![ClaimSpan::new(SpanId::new(3), ClaimSpanRole::Required)],
+        Some(Validity::new(day(5), Some(day(8))).unwrap()),
+        day(1),
+    )
+    .unwrap();
+
+    let validity = claim.validity().unwrap();
+    assert!(claim.was_recorded_by(day(1)));
+    assert!(!validity.contains(day(1)));
+    assert!(validity.contains(day(5)));
+    assert!(!validity.contains(day(8)));
 }
