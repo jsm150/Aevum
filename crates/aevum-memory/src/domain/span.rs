@@ -5,6 +5,7 @@ use std::ops::Range;
 use thiserror::Error;
 
 use super::id::{SourceId, SpanId};
+use super::source::Source;
 
 /// 원문에서 구절이 쓰인 형식.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,6 +21,17 @@ pub enum SpanKind {
 pub struct InvalidSpanRange {
     pub start_byte: usize,
     pub end_byte: usize,
+}
+
+/// 근거 구절을 원문에서 읽을 수 없는 이유.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SpanError {
+    #[error("근거 구절이 참조하는 원문과 전달된 원문의 식별자가 다릅니다.")]
+    SourceMismatch,
+    #[error("근거 구절의 바이트 범위가 원문 길이를 초과합니다.")]
+    OutOfBounds,
+    #[error("근거 구절의 시작 또는 끝 위치가 UTF-8 문자 경계에 있지 않습니다.")]
+    InvalidCharBoundary,
 }
 
 /// 원문 안에서 하나의 연속된 구절을 가리키는 참조.
@@ -68,6 +80,21 @@ impl Span {
 
     pub fn byte_range(&self) -> Range<usize> {
         self.start_byte..self.end_byte
+    }
+
+    /// 원문 식별자, 바이트 범위, UTF-8 문자 경계를 차례로 확인하고 구절을 빌려 반환한다.
+    pub fn text<'a>(&self, source: &'a Source) -> Result<&'a str, SpanError> {
+        if self.source_id != source.id() {
+            return Err(SpanError::SourceMismatch);
+        }
+
+        let body = source.body();
+        if self.end_byte > body.len() {
+            return Err(SpanError::OutOfBounds);
+        }
+
+        body.get(self.byte_range())
+            .ok_or(SpanError::InvalidCharBoundary)
     }
 
     pub fn kind(&self) -> SpanKind {

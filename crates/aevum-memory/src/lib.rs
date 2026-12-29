@@ -6,4 +6,4 @@ mod infra;
 
 pub use domain::id::{SourceId, SpanId};
 pub use domain::source::{Source, SourceMetadata, Speaker};
-pub use domain::span::{InvalidSpanRange, Span, SpanKind};
+pub use domain::span::{InvalidSpanRange, Span, SpanError, SpanKind};
