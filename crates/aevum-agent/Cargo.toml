@@ -1,0 +1,11 @@
+[package]
+name = "aevum-agent"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "aevum"
+path = "src/main.rs"
+
+[dependencies]
+aevum-memory = { path = "../aevum-memory" }

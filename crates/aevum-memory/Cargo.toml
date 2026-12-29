@@ -1,0 +1,4 @@
+[package]
+name = "aevum-memory"
+version.workspace = true
+edition.workspace = true

@@ -3,5 +3,12 @@
 version = 4
 
 [[package]]
-name = "aevum"
+name = "aevum-agent"
+version = "0.1.0"
+dependencies = [
+ "aevum-memory",
+]
+
+[[package]]
+name = "aevum-memory"
 version = "0.1.0"
