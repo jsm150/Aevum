@@ -5,3 +5,4 @@ mod domain;
 mod infra;
 
 pub use domain::id::{SourceId, SpanId};
+pub use domain::source::{Source, SourceMetadata, Speaker};
