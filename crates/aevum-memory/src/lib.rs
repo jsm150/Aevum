@@ -4,6 +4,8 @@ mod application;
 mod domain;
 mod infra;
 
+pub use domain::claim::{Claim, ClaimAct, ClaimError, ClaimId, ClaimSpan, ClaimSpanRole};
+pub use domain::entity::EntityId;
 pub use domain::segment::{
     MergeSpec, Segment, SegmentContentError, SegmentError, SegmentId, SegmentReplacementError,
     SegmentSpan, SegmentSpanRole, SegmentState, SegmentStateError, SplitPart,
