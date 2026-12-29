@@ -9,3 +9,4 @@ pub(crate) mod progress;
 pub(crate) mod relation;
 pub(crate) mod segment;
 pub(crate) mod source;
+pub(crate) mod span;

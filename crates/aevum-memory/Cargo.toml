@@ -2,3 +2,6 @@
 name = "aevum-memory"
 version.workspace = true
 edition.workspace = true
+
+[dependencies]
+thiserror = "2"
