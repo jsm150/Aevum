@@ -1,17 +1,20 @@
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     sync::Arc,
     time::{Duration, UNIX_EPOCH},
 };
 
 use aevum_memory::{
-    Ingestion, IngestionError, ProcessingJob, ProcessingStage, Receipt, Source, SourceId,
-    SourceMetadata, SourceStore, SourceWrite, Speaker,
+    ConversationReader, Ingestion, IngestionError, ProcessingJob, ProcessingStage, Receipt, Source,
+    SourceId, SourceMetadata, SourceReadError, SourceReader, SourceStore, SourceWrite, Speaker,
 };
 use tokio::{
     sync::{Barrier, Mutex},
     time::timeout,
 };
+
+#[path = "ingestion_store/conversation.rs"]
+mod conversation;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum StoredSource {
@@ -22,7 +25,17 @@ enum StoredSource {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Records {
     sources: HashMap<SourceId, StoredSource>,
+    revoked: HashSet<SourceId>,
     jobs: Vec<ProcessingJob>,
+}
+
+impl Records {
+    fn readable_source(&self, id: SourceId) -> Option<&Source> {
+        match self.sources.get(&id) {
+            Some(StoredSource::Active(source, _)) if !self.revoked.contains(&id) => Some(source),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Default)]
@@ -30,6 +43,8 @@ struct InMemoryStore {
     records: Arc<Mutex<Records>>,
     now_seconds: u64,
     fail_enqueue: bool,
+    fail_read: bool,
+    fail_recent: bool,
 }
 
 impl InMemoryStore {
@@ -80,6 +95,47 @@ impl SourceStore for InMemoryStore {
     }
 }
 
+impl SourceReader for InMemoryStore {
+    async fn read_source(&self, id: SourceId) -> Result<Source, SourceReadError> {
+        if self.fail_read {
+            return Err(SourceReadError::StorageFailure(id));
+        }
+
+        let records = self.records.lock().await;
+        records
+            .readable_source(id)
+            .cloned()
+            .ok_or(SourceReadError::Unavailable(id))
+    }
+}
+
+impl ConversationReader for InMemoryStore {
+    async fn read_recent_sources(
+        &self,
+        before: &Source,
+        limit: usize,
+    ) -> Result<Vec<Source>, SourceReadError> {
+        if self.fail_recent {
+            return Err(SourceReadError::StorageFailure(before.id()));
+        }
+
+        let records = self.records.lock().await;
+        let anchor = before.metadata();
+        let mut recent: Vec<_> = records
+            .sources
+            .keys()
+            .filter_map(|&id| records.readable_source(id))
+            .filter(|source| {
+                let metadata = source.metadata();
+                metadata.thread_id == anchor.thread_id && metadata.seq < anchor.seq
+            })
+            .collect();
+        recent.sort_unstable_by_key(|source| (source.metadata().seq, u64::from(source.id())));
+        let start = recent.len().saturating_sub(limit);
+        Ok(recent.into_iter().skip(start).cloned().collect())
+    }
+}
+
 fn message(id: u64, body: &str) -> Source {
     Source::new(
         SourceId::new(id),
@@ -121,6 +177,79 @@ async fn new_sources_get_independent_receipts_and_analysis_jobs() {
             .insert(source.id(), StoredSource::Active(source, receipt));
         assert_eq!(store.snapshot().await, expected);
     }
+}
+
+// 분석 작업의 원문 ID로 조회하면 해당 원문을 그대로 반환하고 저장된 원문과 대기 작업은 변경하지 않는다.
+#[tokio::test]
+async fn analysis_jobs_read_their_original_sources_without_changing_records() {
+    let store = InMemoryStore::default();
+    let sources = [
+        message(41, "첫 번째 안을 검토하자."),
+        message(42, "그걸로 하자."),
+    ];
+    for source in &sources {
+        submit(store.at(120), 3, source.clone()).await.unwrap();
+    }
+    let before = store.snapshot().await;
+
+    assert_eq!(before.jobs.len(), sources.len());
+    for (job, source) in before.jobs.iter().zip(sources) {
+        assert_eq!(store.read_source(job.source_id()).await, Ok(source));
+    }
+    assert_eq!(store.snapshot().await, before);
+}
+
+// 미등록 ID나 작업 등록 후 삭제된 원문을 조회하면 원문을 반환하지 않고 삭제 상태를 유지한다.
+#[tokio::test]
+async fn missing_and_deleted_sources_are_unavailable() {
+    let store = InMemoryStore::default();
+    let source = message(41, "그걸로 하자.");
+    submit(store.at(120), 3, source).await.unwrap();
+    let job = store.snapshot().await.jobs[0];
+    store.mark_deleted(job.source_id()).await;
+    let before = store.snapshot().await;
+
+    for id in [SourceId::new(42), job.source_id()] {
+        assert_eq!(
+            store.read_source(id).await,
+            Err(SourceReadError::Unavailable(id))
+        );
+    }
+    assert_eq!(store.snapshot().await, before);
+}
+
+// 열람 권한이 회수되면 이전에 원문을 읽었던 작업자도 같은 ID로 원문을 다시 읽을 수 없다.
+#[tokio::test]
+async fn revoked_access_prevents_subsequent_reads() {
+    let store = InMemoryStore::default();
+    let reader = store.clone();
+    let source = message(41, "그걸로 하자.");
+    let id = source.id();
+    submit(store.at(120), 3, source.clone()).await.unwrap();
+    assert_eq!(reader.read_source(id).await, Ok(source));
+
+    store.records.lock().await.revoked.insert(id);
+    assert_eq!(
+        reader.read_source(id).await,
+        Err(SourceReadError::Unavailable(id))
+    );
+}
+
+// 저장소 장애가 발생하면 조회 실패를 구분해 반환하고 장애가 해소되면 같은 ID로 원문을 읽을 수 있다.
+#[tokio::test]
+async fn storage_failures_are_distinct_from_unavailable_sources() {
+    let mut store = InMemoryStore::default();
+    let source = message(41, "그걸로 하자.");
+    let id = source.id();
+    submit(store.at(120), 3, source.clone()).await.unwrap();
+
+    store.fail_read = true;
+    assert_eq!(
+        store.read_source(id).await,
+        Err(SourceReadError::StorageFailure(id))
+    );
+    store.fail_read = false;
+    assert_eq!(store.read_source(id).await, Ok(source));
 }
 
 // 저장소가 잠겨 있으면 수신 요청은 대기하고 잠금이 풀리면 원문과 분석 작업을 한 번씩 저장한다.

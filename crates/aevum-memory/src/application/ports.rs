@@ -1,10 +1,12 @@
 //! 저장소, 모델, 검색 색인, 그래프, 작업 큐에 필요한 인터페이스를 정의한다.
 
+use thiserror::Error;
+
 use super::{
     ingestion::{IngestionError, Receipt},
     processing::{ProcessingJob, ProcessingStage},
 };
-use crate::domain::source::Source;
+use crate::domain::source::{Source, SourceId};
 
 /// 저장소에 함께 전달할 원문과 최초 분석 작업.
 #[derive(Debug, PartialEq, Eq)]
@@ -43,4 +45,34 @@ pub trait SourceStore: Send + Sync {
         &self,
         write: SourceWrite,
     ) -> impl Future<Output = Result<Receipt, IngestionError>> + Send;
+}
+
+/// 처리 작업이 참조하는 원문을 조회한다.
+pub trait SourceReader: Send + Sync {
+    /// 조회 시점에 열람할 수 있는 원문의 화자, 본문, 메타데이터를 그대로 반환한다.
+    /// 미등록, 삭제, 열람 권한 회수는 모두 [`SourceReadError::Unavailable`]로 처리한다.
+    fn read_source(
+        &self,
+        source_id: SourceId,
+    ) -> impl Future<Output = Result<Source, SourceReadError>> + Send;
+}
+
+/// 분석 대상 원문을 기준으로 앞선 대화를 조회한다.
+pub trait ConversationReader: SourceReader {
+    /// 같은 스레드에서 `before`보다 `seq`가 작고 열람 가능한 원문 중
+    /// 최근 `limit`건을 `seq` 오름차순으로 반환한다. 저장소 장애는 기준 원문의 ID로 보고한다.
+    fn read_recent_sources(
+        &self,
+        before: &Source,
+        limit: usize,
+    ) -> impl Future<Output = Result<Vec<Source>, SourceReadError>> + Send;
+}
+
+/// 원문을 사용할 수 없는 경우와 저장소 장애로 조회에 실패한 경우를 구분한다.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
+pub enum SourceReadError {
+    #[error("원문 {0:?}을 열람할 수 없습니다.")]
+    Unavailable(SourceId),
+    #[error("저장소 오류로 원문 {0:?}을 조회하지 못했습니다.")]
+    StorageFailure(SourceId),
 }

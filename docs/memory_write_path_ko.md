@@ -82,6 +82,18 @@
 
 ## 4. 새 기억을 어느 기억에 붙이는가
 
+### 분석 대상 원문 조회
+
+분석 작업은 `ProcessingJob::source_id()`로 대상 원문을 식별한다. `SourceReader::read_source(source_id)`는 조회 시점에 열람할 수 있는 원문의 화자, 본문, 메타데이터를 그대로 반환한다. 조회만으로 작업을 추가하거나 완료하지 않는다.
+
+미등록 원문, 삭제된 원문, 열람 권한이 회수된 원문은 모두 `SourceReadError::Unavailable`로 처리한다. 저장소 장애로 조회에 실패하면 `SourceReadError::StorageFailure`를 반환한다. 조회에 성공해도 분석 결과를 반영할 때는 원문의 삭제 여부와 열람 권한을 다시 확인한다.
+
+### 대화 문맥 조회
+
+`ConversationContext::load(reader, source_id, recent_limit)`는 분석 대상 원문과 같은 스레드의 최근 발화를 반환한다. `recent_limit`이 0이면 분석 대상 원문만 조회한다. 분석 대상 원문을 읽을 수 없거나 조회 중 저장소 장애가 발생하면 오류를 반환한다.
+
+`ConversationReader::read_recent_sources`는 같은 스레드에서 분석 대상보다 `seq`가 작고 열람할 수 있는 발화 중 최근 `recent_limit`건을 골라 대화 순서대로 반환한다.
+
 ### 쓰기 전 조회 세 가지
 
 | 판단 | 우선 조회할 정보 | 결과 |
