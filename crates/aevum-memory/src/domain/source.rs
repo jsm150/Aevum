@@ -38,8 +38,6 @@ pub struct SourceMetadata {
     pub seq: u64,
     /// 발화가 실제로 이루어진 시각.
     pub said_at: SystemTime,
-    /// 직접 답글을 단 원문의 식별자.
-    pub reply_to: Option<SourceId>,
 }
 
 /// 하나의 발화를 담는 불변 원문. 정정 발화는 새 식별자로 기록한다.

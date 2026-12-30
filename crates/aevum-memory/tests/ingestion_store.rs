@@ -89,7 +89,6 @@ fn message(id: u64, body: &str) -> Source {
             seq: id,
             thread_id: "thread-1".into(),
             said_at: UNIX_EPOCH + Duration::from_secs(100),
-            reply_to: Some(SourceId::new(1)),
         },
     )
 }
@@ -194,7 +193,7 @@ async fn retries_preserve_the_first_receipt_and_job_across_pipeline_changes() {
     }
 }
 
-// 동일한 ID로 본문, 화자 또는 메타데이터를 바꿔 요청하면 충돌을 반환하고 원문과 최초 작업을 보존한다.
+// 동일한 ID로 본문, 화자 또는 스레드를 바꿔 요청하면 충돌을 반환하고 원문과 최초 작업을 보존한다.
 #[tokio::test]
 async fn conflicting_requests_leave_the_original_and_job_unchanged() {
     let store = InMemoryStore::default();
@@ -216,7 +215,7 @@ async fn conflicting_requests_leave_the_original_and_job_unchanged() {
             Speaker::User,
             original.body(),
             SourceMetadata {
-                reply_to: None,
+                thread_id: "thread-2".into(),
                 ..original.metadata().clone()
             },
         ),

@@ -11,7 +11,6 @@ fn metadata() -> SourceMetadata {
         thread_id: "thread-1".into(),
         seq: 2,
         said_at: UNIX_EPOCH + Duration::from_secs(100),
-        reply_to: Some(SourceId::new(1)),
     }
 }
 
@@ -96,7 +95,7 @@ fn source_write_pairs_the_original_source_with_its_analysis_job() {
     assert_eq!(job.pipeline_version(), 3);
 }
 
-// 같은 ID로 재전송한 요청은 화자, 본문, 메타데이터가 모두 일치할 때만 기존 원문과 같다.
+// 같은 ID로 재전송한 요청은 화자, 본문, 스레드, 발화 순서와 시각이 모두 일치할 때만 기존 원문과 같다.
 #[test]
 fn retry_identity_includes_speaker_body_and_metadata() {
     let id = SourceId::new(2);
@@ -124,10 +123,6 @@ fn retry_identity_includes_speaker_body_and_metadata() {
         },
         SourceMetadata {
             said_at: UNIX_EPOCH,
-            ..metadata()
-        },
-        SourceMetadata {
-            reply_to: None,
             ..metadata()
         },
     ] {

@@ -7,11 +7,10 @@ fn metadata(seq: u64) -> SourceMetadata {
         thread_id: "thread-12".into(),
         seq,
         said_at: UNIX_EPOCH + Duration::from_millis(1_800_000_000_123),
-        reply_to: None,
     }
 }
 
-// 답글이 아닌 발화를 저장하면 원문 식별자와 스레드, 순서, 발화 시각이 유지되고 답글 대상은 없다.
+// 발화를 저장하면 원문 식별자와 스레드, 순서, 발화 시각이 유지된다.
 #[test]
 fn source_preserves_identity_and_metadata() {
     let id = SourceId::new(101);
@@ -50,9 +49,9 @@ fn identical_text_preserves_each_speaker() {
     }
 }
 
-// 정정 발화를 새 답글로 기록하면 기존 원문은 그대로 남고 답글은 기존 원문의 식별자를 가리킨다.
+// 정정 발화를 같은 스레드의 다음 원문으로 기록하면 기존 발화와 정정 발화의 ID와 본문이 구분된다.
 #[test]
-fn correction_references_the_original_without_changing_it() {
+fn correction_preserves_the_original_as_a_separate_source() {
     let original = Source::new(
         SourceId::new(101),
         Speaker::User,
@@ -63,14 +62,10 @@ fn correction_references_the_original_without_changing_it() {
         SourceId::new(102),
         Speaker::User,
         "정정할게. PPR은 빼자.",
-        SourceMetadata {
-            reply_to: Some(original.id()),
-            ..metadata(8)
-        },
+        metadata(8),
     );
 
     assert_ne!(original.id(), correction.id());
     assert_eq!(original.body(), "PPR을 쓰자.");
     assert_eq!(correction.body(), "정정할게. PPR은 빼자.");
-    assert_eq!(correction.metadata().reply_to, Some(original.id()));
 }

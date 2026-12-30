@@ -13,7 +13,6 @@ fn source(body: &str) -> Source {
             thread_id: "thread-1".into(),
             seq: 1,
             said_at: UNIX_EPOCH,
-            reply_to: None,
         },
     )
 }

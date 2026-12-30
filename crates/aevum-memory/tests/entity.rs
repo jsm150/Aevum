@@ -215,7 +215,6 @@ fn removing_an_alias_preserves_the_original_mention() {
             thread_id: "search".into(),
             seq: 1,
             said_at: UNIX_EPOCH,
-            reply_to: None,
         },
     );
     let span = Span::new(

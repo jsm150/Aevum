@@ -38,7 +38,7 @@ fn claim_preserves_natural_language_and_attribution() {
 fn proposal_and_decision_can_share_a_span() {
     let text = "Aevum의 식별자 타입은 해당 도메인 모듈에 정의한다.";
     let proposal_span = ClaimSpan::new(SpanId::new(7), ClaimSpanRole::Required);
-    let reply = ClaimSpan::new(SpanId::new(8), ClaimSpanRole::Required);
+    let decision_span = ClaimSpan::new(SpanId::new(8), ClaimSpanRole::Required);
     let proposal = Claim::new(
         ClaimId::new(2),
         Speaker::Assistant,
@@ -49,7 +49,7 @@ fn proposal_and_decision_can_share_a_span() {
         UNIX_EPOCH,
     )
     .unwrap();
-    let adopted = decision(text, vec![proposal_span, reply]).unwrap();
+    let adopted = decision(text, vec![proposal_span, decision_span]).unwrap();
 
     assert_eq!(proposal.content(), adopted.content());
     assert_eq!(proposal.speaker(), Speaker::Assistant);
@@ -57,7 +57,7 @@ fn proposal_and_decision_can_share_a_span() {
     assert_eq!(proposal.evidence(), &[proposal_span]);
     assert_eq!(adopted.speaker(), Speaker::User);
     assert_eq!(adopted.act(), ClaimAct::Decision);
-    assert_eq!(adopted.evidence(), &[proposal_span, reply]);
+    assert_eq!(adopted.evidence(), &[proposal_span, decision_span]);
 }
 
 // 문맥과 보강 근거 사이에 필수 근거를 지정해도 모든 구절의 순서와 역할을 유지한다.
