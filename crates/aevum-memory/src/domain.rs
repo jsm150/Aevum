@@ -2,9 +2,6 @@
 
 pub(crate) mod claim;
 pub(crate) mod entity;
-pub(crate) mod issue;
-pub(crate) mod policy;
-pub(crate) mod progress;
 pub(crate) mod relation;
 pub(crate) mod segment;
 pub(crate) mod source;
