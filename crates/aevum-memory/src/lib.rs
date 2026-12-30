@@ -4,6 +4,9 @@ mod application;
 mod domain;
 mod infra;
 
+pub use application::ingestion::{Ingestion, IngestionError, Receipt};
+pub use application::ports::{SourceStore, SourceWrite};
+pub use application::processing::{ProcessingJob, ProcessingStage};
 pub use domain::claim::{
     Claim, ClaimAct, ClaimError, ClaimId, ClaimSpan, ClaimSpanRole, InvalidValidityRange, Validity,
 };
