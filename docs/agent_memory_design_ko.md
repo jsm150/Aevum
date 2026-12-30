@@ -140,7 +140,8 @@ segment(segment_id, state, goal, progress, open_question, from_seq, to_seq)
 segment_span(segment_id, span_id, role, ordinal)
 issue(issue_id, title, resolution)
 issue_segment(issue_id, segment_id)
-relation(src_kind, src_id, dst_kind, dst_id, kind, evidence_span_id, basis, recorded_at)
+relation(src_kind, src_id, dst_kind, dst_id, kind)
+relation_evidence(src_kind, src_id, dst_kind, dst_id, kind, from_span_id, to_span_id, ordinal, basis, verification, recorded_at)
 claim(claim_id, content, speaker, act, valid_from, valid_to, recorded_at)
 claim_span(claim_id, span_id, role, ordinal, recorded_at)
 index_entry(target_kind, target_id, index_version, text_key, embedding)
@@ -153,6 +154,7 @@ outbox(job_id, source_id, stage, pipeline_version, status)
 - `claim_id`는 하나의 주장을 식별하며 Rust에서는 `ClaimId`로 표현한다. `claim_span`은 구간 경계가 바뀌어도 근거가 유지되도록 `SpanId`로 원문 구절을 참조한다.
 - `claim_span.role`은 `ClaimSpanRole`로 표현한다. 필수 근거(`Required`)가 여러 개면 모두 필요하다. 예를 들어 “그걸로 하자”에서 선택 대상을 특정하려면 앞서 선택지를 제시한 구절과 선택한 구절이 함께 필요하다. 다른 발화에서 같은 결정을 독립적으로 재확인하면 보강 근거(`Corroborating`)로 연결한다. 배경 설명(`Context`)은 독립 근거로 세지 않는다.
 - `relation`은 양 끝의 유형과 ID로 대화 구간이나 주장을 연결한다. `CONTINUES`는 새 구간에서 이전 구간으로, `REFERENCES`는 참조하는 쪽에서 대상으로 향한다. 대체·정정·철회는 새 주장에서 대상 주장으로 연결하며 역방향 조회도 지원한다. 유사성은 탐색 후보라는 표시를 남기며, 원인이나 사용자 의도라는 주장으로 승격하지 않는다.
+- 구간 관계마다 `relation_evidence`에 출발 구간의 구절(`from_span_id`)과 도착 구간의 구절(`to_span_id`)을 한 쌍씩 저장한다. 같은 관계에서 동일한 방향의 구절 쌍은 한 번만 기록한다. 한쪽 구절이 여러 쌍에 쓰일 수 있으며 `ordinal`은 쌍을 추가한 순서다.
 - `claim.recorded_at`은 필수다. 적용 기간이 없으면 `valid_from`과 `valid_to`를 모두 비운다. 종료 시각만 지정할 수는 없다. 결정이 바뀌면 새 `claim_id`를 발급하고 이전 주장과 연결한다.
 - `segment.state`는 열림·닫힘을 나타낸다. 새 구간은 항상 열린 상태로 시작한다. `issue.resolution`은 미결·해결·보류를 나타낸다. 각각 독립적으로 갱신한다.
 - `claim.act`는 `ClaimAct`로 질문·요청·제안·동의·결정·정정·철회·관측을 구분한다. 화자(`Speaker`)와 발화 유형을 별도로 기록해 비서의 제안, 사용자의 결정, 도구의 실행 관측을 구별한다.
