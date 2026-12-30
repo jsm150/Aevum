@@ -1,6 +1,6 @@
 use aevum_memory::{
-    EntityId, EntityMention, MergeSpec, Segment, SegmentContentError, SegmentError, SegmentId,
-    SegmentReplacementError, SegmentSpan, SegmentSpanRole, SegmentState, SpanId, SplitPart,
+    MergeSpec, Segment, SegmentContentError, SegmentError, SegmentId, SegmentReplacementError,
+    SegmentSpan, SegmentSpanRole, SegmentState, SpanId, SplitPart,
 };
 
 fn evidence(id: u64) -> SegmentSpan {
@@ -32,26 +32,19 @@ fn merge_spec(id: u64) -> MergeSpec {
     }
 }
 
-// 구간을 분할하고 다시 병합해도 기존 엔티티 언급은 해당 구절을 포함한 구간에서만 찾을 수 있다.
+// 구간을 구절별로 분할하면 각 구간에 지정한 구절만 남고, 순서대로 병합하면 원래 구절 목록이 복원된다.
 #[test]
-fn entity_mention_follows_its_span_through_split_and_merge() {
+fn merging_disjoint_parts_in_order_restores_the_original_spans() {
     let original = segment(1, &[11, 12]);
-    let mention = EntityMention::new(EntityId::new(7), SpanId::new(12));
-    let contains_mention = |segment: &Segment| {
-        segment
-            .spans()
-            .iter()
-            .any(|span| span.span_id() == mention.span_id())
-    };
 
     let parts = original
         .split(vec![part(2, &[11]), part(3, &[12])])
         .unwrap();
-    assert!(!contains_mention(&parts[0]));
-    assert!(contains_mention(&parts[1]));
+    assert_eq!(parts[0].spans(), &[evidence(11)]);
+    assert_eq!(parts[1].spans(), &[evidence(12)]);
 
     let merged = Segment::merge(&parts, merge_spec(4)).unwrap();
-    assert!(contains_mention(&merged));
+    assert_eq!(merged.spans(), original.spans());
 }
 
 // 열린 구간이나 닫힌 구간을 분할하면 원본은 유지되고 지정한 순서와 역할로 새 구간들이 열린다.
