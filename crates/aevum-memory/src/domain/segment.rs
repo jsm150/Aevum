@@ -26,12 +26,12 @@ impl From<SegmentId> for u64 {
     }
 }
 
-/// 논점의 해결 여부와 별개로 관리하는 대화 구간의 상태.
+/// 구간 목표의 완료 여부. 현재 대화와의 관련성이나 논점의 해결 여부는 별도로 판단한다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SegmentState {
-    /// 같은 목표에 관한 대화를 이어갈 수 있는 구간.
+    /// 아직 목표를 완료하지 않은 구간.
     Open,
-    /// 종료된 구간. 같은 목표를 재개하면 새 구간에서 이 구간을 참조한다.
+    /// 목표를 완료한 구간. 이후에도 검색하거나 새 구간에서 참조할 수 있다.
     Closed,
 }
 
@@ -151,7 +151,7 @@ impl Segment {
         &self.claims
     }
 
-    /// 열린 구간을 종료한다. 진행 상황과 남은 질문은 그대로 보존한다.
+    /// 구간을 완료 처리한다. 진행 상황과 남은 질문은 그대로 보존한다.
     pub fn close(&mut self) -> Result<(), SegmentError> {
         if self.state == SegmentState::Closed {
             return Err(SegmentStateError::InvalidTransition {

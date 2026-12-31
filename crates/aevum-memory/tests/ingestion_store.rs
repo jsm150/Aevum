@@ -107,6 +107,14 @@ impl SourceReader for InMemoryStore {
             .cloned()
             .ok_or(SourceReadError::Unavailable(id))
     }
+
+    async fn read_sources(&self, ids: &[SourceId]) -> Vec<Result<Source, SourceReadError>> {
+        let mut results = Vec::with_capacity(ids.len());
+        for &id in ids {
+            results.push(self.read_source(id).await);
+        }
+        results
+    }
 }
 
 impl ConversationReader for InMemoryStore {
