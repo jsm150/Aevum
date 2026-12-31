@@ -11,6 +11,9 @@ pub use application::ports::{
     SourceReadError, SourceReader, SourceStore, SourceWrite,
 };
 pub use application::processing::{ProcessingJob, ProcessingStage};
+pub use application::retrieval::{
+    SearchFilter, SearchHit, rank_claims, rank_segments, rank_sources,
+};
 pub use domain::claim::{
     Claim, ClaimAct, ClaimError, ClaimId, ClaimSource, ClaimSourceRole, InvalidValidityRange,
     Validity,
