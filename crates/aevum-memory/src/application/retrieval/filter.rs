@@ -52,6 +52,15 @@ impl SearchFilter {
         claim: &Claim,
         source: impl Fn(SourceId) -> Option<&'a Source>,
     ) -> bool {
+        self.matches_claim_fields(claim)
+            && claim
+                .evidence()
+                .iter()
+                .any(|link| self.matches_link(link.source_id(), None, &source))
+    }
+
+    // 주장 자체에서 판정 가능한 조건을 먼저 적용해 불필요한 근거 조회를 피한다.
+    pub(super) fn matches_claim_fields(&self, claim: &Claim) -> bool {
         self.speaker
             .is_none_or(|speaker| speaker == claim.speaker())
             && (self.claim_acts.is_empty() || self.claim_acts.contains(&claim.act()))
@@ -59,10 +68,6 @@ impl SearchFilter {
             && self
                 .at
                 .is_none_or(|at| claim.validity().is_none_or(|period| period.contains(at)))
-            && claim
-                .evidence()
-                .iter()
-                .any(|link| self.matches_link(link.source_id(), None, &source))
     }
 
     /// 화자와 발화 범위는 구간에 직접 소속된 같은 원문 한 건에서 모두 일치해야 한다.
@@ -71,12 +76,24 @@ impl SearchFilter {
         segment: &Segment,
         source: impl Fn(SourceId) -> Option<&'a Source>,
     ) -> bool {
-        self.segment_state
-            .is_none_or(|state| segment.state() == state)
+        self.matches_segment_state(segment)
             && segment
                 .sources()
                 .iter()
                 .any(|&id| self.matches_link(id, self.speaker, &source))
+    }
+
+    pub(super) fn matches_segment_state(&self, segment: &Segment) -> bool {
+        self.segment_state
+            .is_none_or(|state| segment.state() == state)
+    }
+
+    // 주장은 자체 화자를 쓰고 구간은 소속 원문의 화자를 확인한다.
+    pub(super) fn needs_source_metadata(&self, speaker: Option<Speaker>) -> bool {
+        speaker.is_some()
+            || self.thread_id.is_some()
+            || self.said_at.is_some()
+            || self.known_at.is_some()
     }
 
     fn matches_link<'a>(
@@ -89,11 +106,7 @@ impl SearchFilter {
             return false;
         }
         // 원문의 속성을 검사할 필요가 없으면 연결된 ID만 확인한다.
-        if speaker.is_none()
-            && self.thread_id.is_none()
-            && self.said_at.is_none()
-            && self.known_at.is_none()
-        {
+        if !self.needs_source_metadata(speaker) {
             return true;
         }
         source(id)

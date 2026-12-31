@@ -34,7 +34,7 @@ impl ConversationContext {
         &self.source
     }
 
-    /// 같은 스레드에서 열람할 수 있는 선행 발화를 대화 순서대로 반환한다.
+    /// 같은 스레드의 선행 발화를 대화 순서대로 반환한다.
     pub fn recent_sources(&self) -> &[Source] {
         &self.recent_sources
     }

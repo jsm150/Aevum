@@ -1,9 +1,13 @@
-//! 각 검색 알고리즘이 반환한 후보에 공통 조건을 적용하고 목록별 순위를 매긴다.
+//! 기억 검색 방식과 후보의 공통 조건, 목록별 순위 처리를 정의한다.
 
+mod direct;
 mod filter;
 
 use std::{collections::HashSet, hash::Hash, num::NonZeroUsize};
 
+pub use direct::{
+    DirectSearchError, search_claims_by_id, search_segments_by_id, search_sources_by_id,
+};
 pub use filter::SearchFilter;
 
 use crate::domain::{
@@ -36,7 +40,7 @@ pub fn rank_sources<'a>(
 }
 
 /// 근거 원문의 범위를 확인한 뒤 주장 후보에 순위를 매긴다.
-/// `source`는 미리 조회한 열람 가능한 원문을 ID로 찾는다.
+/// `source`는 미리 조회한 원문을 ID로 찾는다.
 pub fn rank_claims<'a, 's>(
     candidates: impl IntoIterator<Item = (&'a Claim, Option<f32>)>,
     source: impl Fn(SourceId) -> Option<&'s Source>,
@@ -51,7 +55,7 @@ pub fn rank_claims<'a, 's>(
 }
 
 /// 구간에 직접 소속된 원문을 기준으로 구간 후보에 순위를 매긴다.
-/// `source`는 미리 조회한 열람 가능한 원문을 ID로 찾는다.
+/// `source`는 미리 조회한 원문을 ID로 찾는다.
 pub fn rank_segments<'a, 's>(
     candidates: impl IntoIterator<Item = (&'a Segment, Option<f32>)>,
     source: impl Fn(SourceId) -> Option<&'s Source>,

@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     sync::Arc,
     time::{Duration, UNIX_EPOCH},
 };
@@ -25,14 +25,13 @@ enum StoredSource {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 struct Records {
     sources: HashMap<SourceId, StoredSource>,
-    revoked: HashSet<SourceId>,
     jobs: Vec<ProcessingJob>,
 }
 
 impl Records {
-    fn readable_source(&self, id: SourceId) -> Option<&Source> {
+    fn active_source(&self, id: SourceId) -> Option<&Source> {
         match self.sources.get(&id) {
-            Some(StoredSource::Active(source, _)) if !self.revoked.contains(&id) => Some(source),
+            Some(StoredSource::Active(source, _)) => Some(source),
             _ => None,
         }
     }
@@ -103,7 +102,7 @@ impl SourceReader for InMemoryStore {
 
         let records = self.records.lock().await;
         records
-            .readable_source(id)
+            .active_source(id)
             .cloned()
             .ok_or(SourceReadError::Unavailable(id))
     }
@@ -132,7 +131,7 @@ impl ConversationReader for InMemoryStore {
         let mut recent: Vec<_> = records
             .sources
             .keys()
-            .filter_map(|&id| records.readable_source(id))
+            .filter_map(|&id| records.active_source(id))
             .filter(|source| {
                 let metadata = source.metadata();
                 metadata.thread_id == anchor.thread_id && metadata.seq < anchor.seq
@@ -226,21 +225,16 @@ async fn missing_and_deleted_sources_are_unavailable() {
     assert_eq!(store.snapshot().await, before);
 }
 
-// 열람 권한이 회수되면 이전에 원문을 읽었던 작업자도 같은 ID로 원문을 다시 읽을 수 없다.
+// 같은 원문을 서로 다른 조회자에서 반복 조회하면 최초에 저장한 내용이 그대로 반환된다.
 #[tokio::test]
-async fn revoked_access_prevents_subsequent_reads() {
+async fn repeated_reads_return_the_same_source() {
     let store = InMemoryStore::default();
     let reader = store.clone();
     let source = message(41, "그걸로 하자.");
-    let id = source.id();
     submit(store.at(120), 3, source.clone()).await.unwrap();
-    assert_eq!(reader.read_source(id).await, Ok(source));
 
-    store.records.lock().await.revoked.insert(id);
-    assert_eq!(
-        reader.read_source(id).await,
-        Err(SourceReadError::Unavailable(id))
-    );
+    assert_eq!(store.read_source(source.id()).await, Ok(source.clone()));
+    assert_eq!(reader.read_source(source.id()).await, Ok(source));
 }
 
 // 저장소 장애가 발생하면 조회 실패를 구분해 반환하고 장애가 해소되면 같은 ID로 원문을 읽을 수 있다.

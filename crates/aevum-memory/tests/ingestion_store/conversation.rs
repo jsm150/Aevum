@@ -27,9 +27,9 @@ async fn conversation(sources: impl IntoIterator<Item = Source>) -> InMemoryStor
     store
 }
 
-// 수신 순서와 발화 순서가 달라도 같은 스레드에서 열람 가능한 직전 발화만 골라 대화 순서로 반환한다.
+// 수신 순서가 달라도 같은 스레드에서 삭제된 발화를 제외하고 직전 발화를 대화 순서로 반환한다.
 #[tokio::test]
-async fn recent_sources_follow_thread_order_and_skip_unreadable_turns_before_limiting() {
+async fn recent_sources_follow_thread_order_and_skip_deleted_turns_before_limiting() {
     let earlier = turn(50, "a", 2);
     let later = turn(20, "a", 4);
     let current = turn(30, "a", 7);
@@ -40,12 +40,10 @@ async fn recent_sources_follow_thread_order_and_skip_unreadable_turns_before_lim
         turn(12, "b", 6),
         current.clone(),
         turn(13, "a", 6),
-        turn(14, "a", 5),
         earlier.clone(),
     ])
     .await;
     store.mark_deleted(SourceId::new(13)).await;
-    store.records.lock().await.revoked.insert(SourceId::new(14));
     let before = store.snapshot().await;
 
     let context = ConversationContext::load(&store, current.id(), 2)
@@ -86,12 +84,11 @@ async fn zero_recent_limit_loads_only_the_analysis_source() {
     assert!(context.recent_sources().is_empty());
 }
 
-// 분석 대상의 열람 권한이 회수되면 다른 원문이 남아 있어도 문맥을 반환하지 않는다.
+// 분석 대상 원문이 없으면 다른 원문이 있어도 대상 ID의 조회 오류를 반환한다.
 #[tokio::test]
 async fn unavailable_analysis_source_stops_context_loading() {
     let current = turn(2, "a", 2);
-    let store = conversation([turn(1, "a", 1), current.clone()]).await;
-    store.records.lock().await.revoked.insert(current.id());
+    let store = conversation([turn(1, "a", 1)]).await;
 
     assert_eq!(
         ConversationContext::load(&store, current.id(), 1).await,

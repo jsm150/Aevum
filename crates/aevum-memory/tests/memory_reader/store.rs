@@ -1,14 +1,23 @@
 //! 도메인 객체에서 역참조 색인을 한 번 만들고 조회 결과와 장애를 검증하는 테스트 저장소.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Mutex};
 
 use aevum_memory::{
     Claim, ClaimId, ClaimReadError, ClaimReader, Segment, SegmentId, SegmentReadError,
     SegmentReader, Source, SourceId, SourceReadError, SourceReader,
 };
 
+/// 직접 참조 검색에서 저장소에 실제로 요청한 ID 목록.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Batch {
+    Sources(Vec<SourceId>),
+    Claims(Vec<ClaimId>),
+    Segments(Vec<SegmentId>),
+}
+
 #[derive(Default)]
 pub(super) struct InMemoryStore {
+    batches: Mutex<Vec<Batch>>,
     sources: HashMap<SourceId, Result<Source, SourceReadError>>,
     claims: HashMap<ClaimId, Result<Claim, ClaimReadError>>,
     segments: HashMap<SegmentId, Result<Segment, SegmentReadError>>,
@@ -29,6 +38,7 @@ impl InMemoryStore {
         }
         for claim in claims {
             for link in claim.evidence() {
+                assert!(store.sources.contains_key(&link.source_id()));
                 store
                     .claims_by_source
                     .entry(link.source_id())
@@ -39,6 +49,7 @@ impl InMemoryStore {
         }
         for segment in segments {
             for &id in segment.sources() {
+                assert!(store.sources.contains_key(&id));
                 store
                     .segments_by_source
                     .entry(id)
@@ -46,6 +57,7 @@ impl InMemoryStore {
                     .push(segment.id());
             }
             for link in segment.claims() {
+                assert!(store.claims.contains_key(&link.claim_id()));
                 store
                     .segments_by_claim
                     .entry(link.claim_id())
@@ -57,7 +69,11 @@ impl InMemoryStore {
         store
     }
 
-    // 색인 생성 후 권한 회수나 저장소 장애가 발생해도 조회 시점의 결과를 따르게 한다.
+    pub(super) fn take_batches(&self) -> Vec<Batch> {
+        std::mem::take(&mut *self.batches.lock().unwrap())
+    }
+
+    // 색인 생성 후 참조 누락이나 저장소 장애를 모의한다.
     pub(super) fn set_source_error(&mut self, error: SourceReadError) {
         let (SourceReadError::Unavailable(id) | SourceReadError::StorageFailure(id)) = error;
         self.sources.insert(id, Err(error));
@@ -73,13 +89,13 @@ impl InMemoryStore {
         self.segments.insert(id, Err(error));
     }
 
-    fn readable_segment_ids(&self, ids: &[SegmentId]) -> Result<Vec<SegmentId>, SegmentReadError> {
+    fn checked_segment_ids(&self, ids: &[SegmentId]) -> Result<Vec<SegmentId>, SegmentReadError> {
         let mut result = Vec::new();
         for id in ids {
             match self.segments.get(id) {
                 Some(Ok(_)) => result.push(*id),
-                Some(Err(error @ SegmentReadError::StorageFailure(_))) => return Err(*error),
-                Some(Err(SegmentReadError::Unavailable(_))) | None => {}
+                Some(Err(error)) => return Err(*error),
+                None => return Err(SegmentReadError::Unavailable(*id)),
             }
         }
         Ok(result)
@@ -95,6 +111,10 @@ impl SourceReader for InMemoryStore {
     }
 
     async fn read_sources(&self, ids: &[SourceId]) -> Vec<Result<Source, SourceReadError>> {
+        self.batches
+            .lock()
+            .unwrap()
+            .push(Batch::Sources(ids.to_vec()));
         let mut results = Vec::with_capacity(ids.len());
         for &id in ids {
             results.push(self.read_source(id).await);
@@ -112,6 +132,10 @@ impl ClaimReader for InMemoryStore {
     }
 
     async fn read_claims(&self, ids: &[ClaimId]) -> Vec<Result<Claim, ClaimReadError>> {
+        self.batches
+            .lock()
+            .unwrap()
+            .push(Batch::Claims(ids.to_vec()));
         let mut results = Vec::with_capacity(ids.len());
         for &id in ids {
             results.push(self.read_claim(id).await);
@@ -128,10 +152,9 @@ impl ClaimReader for InMemoryStore {
         for claim_id in self.claims_by_source.get(&id).into_iter().flatten() {
             match self.claims.get(claim_id) {
                 Some(Ok(_)) => result.push(*claim_id),
-                Some(Err(ClaimReadError::StorageFailure(_))) => {
+                Some(Err(_)) | None => {
                     return Err(SourceReadError::StorageFailure(id));
                 }
-                Some(Err(ClaimReadError::Unavailable(_))) | None => {}
             }
         }
         Ok(result)
@@ -147,6 +170,10 @@ impl SegmentReader for InMemoryStore {
     }
 
     async fn read_segments(&self, ids: &[SegmentId]) -> Vec<Result<Segment, SegmentReadError>> {
+        self.batches
+            .lock()
+            .unwrap()
+            .push(Batch::Segments(ids.to_vec()));
         let mut results = Vec::with_capacity(ids.len());
         for &id in ids {
             results.push(self.read_segment(id).await);
@@ -164,7 +191,7 @@ impl SegmentReader for InMemoryStore {
             .get(&id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        self.readable_segment_ids(ids)
+        self.checked_segment_ids(ids)
             .map_err(|_| SourceReadError::StorageFailure(id))
     }
 
@@ -178,7 +205,7 @@ impl SegmentReader for InMemoryStore {
             .get(&id)
             .map(Vec::as_slice)
             .unwrap_or_default();
-        self.readable_segment_ids(ids)
+        self.checked_segment_ids(ids)
             .map_err(|_| ClaimReadError::StorageFailure(id))
     }
 }

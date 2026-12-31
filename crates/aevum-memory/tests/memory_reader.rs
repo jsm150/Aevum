@@ -1,5 +1,7 @@
 //! 원문, 주장, 대화 구간의 직접 조회와 역참조를 공개 인터페이스로 검증한다.
 
+#[path = "memory_reader/direct.rs"]
+mod direct;
 #[path = "memory_reader/store.rs"]
 mod store;
 
@@ -189,7 +191,7 @@ async fn evidence_does_not_imply_segment_membership() {
     );
 }
 
-// 열람 가능한 원문과 주장에 연결이 없으면 빈 목록을 반환하고 미등록 식별자는 열람 불가로 구분한다.
+// 기존 원문과 주장에 연결이 없으면 빈 목록을 반환하고 미등록 식별자를 조회하면 오류를 반환한다.
 #[tokio::test]
 async fn empty_links_are_distinct_from_unknown_ids() {
     let original = source(REPLY, Speaker::User, "hybrid로 결정하자.");
@@ -262,7 +264,7 @@ async fn empty_batches_return_no_results() {
     assert!(store.read_segments(&[]).await.is_empty());
 }
 
-// 여러 ID의 조회 결과에 열람 불가와 장애가 섞여도 순서, 중복, 뒤따르는 정상 결과를 보존한다.
+// 여러 ID의 조회 결과에 미등록 ID와 저장소 장애가 섞여도 순서, 중복, 뒤따르는 정상 결과를 보존한다.
 #[tokio::test]
 async fn batches_preserve_each_result_in_input_order() {
     let mut store = fixture();
@@ -271,18 +273,18 @@ async fn batches_preserve_each_result_in_input_order() {
     let segment = store.read_segment(EVALUATION).await.unwrap();
     let unknown_claim = ClaimId::new(99);
     let unknown_segment = SegmentId::new(99);
-    store.set_source_error(SourceReadError::Unavailable(PROPOSAL));
+    let unknown_source = SourceId::new(99);
     store.set_source_error(SourceReadError::StorageFailure(FOLLOW_UP));
     store.set_claim_error(ClaimReadError::StorageFailure(REQUEST));
     store.set_segment_error(SegmentReadError::StorageFailure(DESIGN));
 
     assert_eq!(
         store
-            .read_sources(&[REPLY, PROPOSAL, FOLLOW_UP, REPLY])
+            .read_sources(&[REPLY, unknown_source, FOLLOW_UP, REPLY])
             .await,
         [
             Ok(source.clone()),
-            Err(SourceReadError::Unavailable(PROPOSAL)),
+            Err(SourceReadError::Unavailable(unknown_source)),
             Err(SourceReadError::StorageFailure(FOLLOW_UP)),
             Ok(source),
         ]
@@ -311,37 +313,24 @@ async fn batches_preserve_each_result_in_input_order() {
     );
 }
 
-// 색인 생성 후 권한을 회수하면 기준 원문·주장의 역참조를 거부하고 대상 목록에서 열람 불가 항목을 제외한다.
+// 역참조 색인이 가리키는 대상이 없으면 부분 목록 대신 기준 ID로 저장소 오류를 보고한다.
 #[tokio::test]
-async fn reverse_reads_check_access_at_both_ends() {
+async fn broken_reverse_links_fail_the_lookup() {
     let mut store = fixture();
-    store.set_source_error(SourceReadError::Unavailable(FOLLOW_UP));
     store.set_claim_error(ClaimReadError::Unavailable(REQUEST));
     store.set_segment_error(SegmentReadError::Unavailable(EVALUATION));
 
     assert_eq!(
-        store.read_claim_ids_by_source(FOLLOW_UP).await,
-        Err(SourceReadError::Unavailable(FOLLOW_UP))
+        store.read_claim_ids_by_source(REPLY).await,
+        Err(SourceReadError::StorageFailure(REPLY))
     );
     assert_eq!(
-        store.read_segment_ids_by_source(FOLLOW_UP).await,
-        Err(SourceReadError::Unavailable(FOLLOW_UP))
+        store.read_segment_ids_by_source(REPLY).await,
+        Err(SourceReadError::StorageFailure(REPLY))
     );
     assert_eq!(
-        store.read_segment_ids_by_claim(REQUEST).await,
-        Err(ClaimReadError::Unavailable(REQUEST))
-    );
-    assert_eq!(
-        store.read_claim_ids_by_source(REPLY).await.unwrap(),
-        [DECISION]
-    );
-    assert_eq!(
-        store.read_segment_ids_by_source(REPLY).await.unwrap(),
-        [DESIGN]
-    );
-    assert_eq!(
-        store.read_segment_ids_by_claim(DECISION).await.unwrap(),
-        [DESIGN]
+        store.read_segment_ids_by_claim(DECISION).await,
+        Err(ClaimReadError::StorageFailure(DECISION))
     );
 }
 

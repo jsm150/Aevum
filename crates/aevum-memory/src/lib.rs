@@ -12,7 +12,8 @@ pub use application::ports::{
 };
 pub use application::processing::{ProcessingJob, ProcessingStage};
 pub use application::retrieval::{
-    SearchFilter, SearchHit, rank_claims, rank_segments, rank_sources,
+    DirectSearchError, SearchFilter, SearchHit, rank_claims, rank_segments, rank_sources,
+    search_claims_by_id, search_segments_by_id, search_sources_by_id,
 };
 pub use domain::claim::{
     Claim, ClaimAct, ClaimError, ClaimId, ClaimSource, ClaimSourceRole, InvalidValidityRange,
