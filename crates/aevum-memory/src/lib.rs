@@ -11,15 +11,11 @@ pub use application::ports::{
 };
 pub use application::processing::{ProcessingJob, ProcessingStage};
 pub use domain::claim::{
-    Claim, ClaimAct, ClaimError, ClaimId, ClaimSpan, ClaimSpanRole, InvalidValidityRange, Validity,
-};
-pub use domain::relation::{
-    SegmentRelation, SegmentRelationError, SegmentRelationEvidence, SegmentRelationKind,
-    SegmentRelationReconnectError,
+    Claim, ClaimAct, ClaimError, ClaimId, ClaimSource, ClaimSourceRole, InvalidValidityRange,
+    Validity,
 };
 pub use domain::segment::{
-    MergeSpec, Segment, SegmentContentError, SegmentError, SegmentId, SegmentReplacementError,
-    SegmentSpan, SegmentSpanRole, SegmentState, SegmentStateError, SplitPart,
+    MergeSpec, Segment, SegmentClaim, SegmentClaimRole, SegmentContentError, SegmentError,
+    SegmentId, SegmentReplacementError, SegmentState, SegmentStateError, SplitPart,
 };
 pub use domain::source::{Source, SourceId, SourceMetadata, Speaker};
-pub use domain::span::{InvalidSpanRange, Span, SpanError, SpanId, SpanKind};

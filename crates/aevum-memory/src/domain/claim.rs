@@ -7,7 +7,7 @@ use std::time::SystemTime;
 
 use thiserror::Error;
 
-use super::{source::Speaker, span::SpanId};
+use super::source::{SourceId, Speaker};
 pub use validity::{InvalidValidityRange, Validity};
 
 /// 원문 근거를 바탕으로 기록한 주장의 식별자.
@@ -48,34 +48,34 @@ pub enum ClaimAct {
     Observation,
 }
 
-/// 하나의 주장을 뒷받침할 때 원문 구절이 맡는 역할.
+/// 하나의 주장을 뒷받침할 때 원문이 맡는 역할.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum ClaimSpanRole {
-    /// 주장을 성립시키는 필수 근거. 여러 구절을 지정하면 모두 필요하다.
+pub enum ClaimSourceRole {
+    /// 주장을 성립시키는 필수 근거. 여러 원문을 지정하면 모두 필요하다.
     Required,
     /// 같은 주장을 독립적으로 뒷받침하는 추가 근거.
     Corroborating,
-    /// 발화의 배경을 설명하는 참고 구절. 독립적인 근거로 세지 않는다.
+    /// 발화의 배경을 설명하는 참고 원문. 독립적인 근거로 세지 않는다.
     Context,
 }
 
-/// 주장에 연결된 원문 구절과 그 구절이 맡는 역할.
+/// 주장에 연결된 원문의 식별자와 대표 역할.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct ClaimSpan {
-    span_id: SpanId,
-    role: ClaimSpanRole,
+pub struct ClaimSource {
+    source_id: SourceId,
+    role: ClaimSourceRole,
 }
 
-impl ClaimSpan {
-    pub const fn new(span_id: SpanId, role: ClaimSpanRole) -> Self {
-        Self { span_id, role }
+impl ClaimSource {
+    pub const fn new(source_id: SourceId, role: ClaimSourceRole) -> Self {
+        Self { source_id, role }
     }
 
-    pub fn span_id(&self) -> SpanId {
-        self.span_id
+    pub fn source_id(&self) -> SourceId {
+        self.source_id
     }
 
-    pub fn role(&self) -> ClaimSpanRole {
+    pub fn role(&self) -> ClaimSourceRole {
         self.role
     }
 }
@@ -87,20 +87,20 @@ pub struct Claim {
     speaker: Speaker,
     act: ClaimAct,
     content: String,
-    evidence: Vec<ClaimSpan>,
+    evidence: Vec<ClaimSource>,
     validity: Option<Validity>,
     recorded_at: SystemTime,
 }
 
 impl Claim {
-    /// 필수 근거가 하나 이상 있어야 하며 같은 구절은 한 번만 연결할 수 있다.
+    /// 필수 근거가 하나 이상 있어야 하며 같은 원문은 역할이 달라도 한 번만 연결할 수 있다.
     /// 소급 적용과 예약 변경을 허용하므로 적용 시작과 기록 시각의 선후를 제한하지 않는다.
     pub fn new(
         id: ClaimId,
         speaker: Speaker,
         act: ClaimAct,
         content: impl Into<String>,
-        evidence: Vec<ClaimSpan>,
+        evidence: Vec<ClaimSource>,
         validity: Option<Validity>,
         recorded_at: SystemTime,
     ) -> Result<Self, ClaimError> {
@@ -110,15 +110,15 @@ impl Claim {
         }
         if !evidence
             .iter()
-            .any(|span| span.role == ClaimSpanRole::Required)
+            .any(|source| source.role == ClaimSourceRole::Required)
         {
-            return Err(ClaimError::MissingRequiredSpan);
+            return Err(ClaimError::MissingRequiredSource);
         }
 
         let mut seen = HashSet::with_capacity(evidence.len());
-        for span in &evidence {
-            if !seen.insert(span.span_id) {
-                return Err(ClaimError::DuplicateSpan(span.span_id));
+        for source in &evidence {
+            if !seen.insert(source.source_id) {
+                return Err(ClaimError::DuplicateSource(source.source_id));
             }
         }
 
@@ -145,12 +145,12 @@ impl Claim {
         self.act
     }
 
-    /// 원문 구절의 문맥을 반영해 자연어로 정리한 내용.
+    /// 원문의 문맥을 반영해 자연어로 정리한 내용.
     pub fn content(&self) -> &str {
         &self.content
     }
 
-    pub fn evidence(&self) -> &[ClaimSpan] {
+    pub fn evidence(&self) -> &[ClaimSource] {
         &self.evidence
     }
 
@@ -175,8 +175,8 @@ impl Claim {
 pub enum ClaimError {
     #[error("주장 내용은 비어 있거나 공백으로만 이루어질 수 없습니다.")]
     EmptyContent,
-    #[error("주장에는 필수 근거 구절이 하나 이상 필요합니다.")]
-    MissingRequiredSpan,
-    #[error("구절 {0:?}은 이미 이 주장에 연결되어 있습니다.")]
-    DuplicateSpan(SpanId),
+    #[error("주장에는 필수 근거 원문이 하나 이상 필요합니다.")]
+    MissingRequiredSource,
+    #[error("원문 {0:?}은 이미 이 주장에 연결되어 있습니다.")]
+    DuplicateSource(SourceId),
 }

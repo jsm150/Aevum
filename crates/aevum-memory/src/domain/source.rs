@@ -50,7 +50,7 @@ pub struct Source {
 }
 
 impl Source {
-    /// 근거 구절의 바이트 위치를 보존하기 위해 본문을 가공하지 않는다.
+    /// 한 발화의 본문 전체를 입력한 그대로 보존한다.
     pub fn new(
         id: SourceId,
         speaker: Speaker,

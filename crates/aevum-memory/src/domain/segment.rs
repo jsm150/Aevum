@@ -4,7 +4,7 @@ mod error;
 mod merge;
 mod split;
 
-use super::span::SpanId;
+use super::{claim::ClaimId, source::SourceId};
 pub use error::{SegmentContentError, SegmentError, SegmentReplacementError, SegmentStateError};
 pub use merge::MergeSpec;
 pub use split::SplitPart;
@@ -35,9 +35,9 @@ pub enum SegmentState {
     Closed,
 }
 
-/// 대화 구간에서 구절이 맡는 역할.
+/// 대화 구간에서 주장이 맡는 역할.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum SegmentSpanRole {
+pub enum SegmentClaimRole {
     /// 핵심 근거.
     Evidence,
     /// 근거를 해석하는 데 필요한 보조 문맥.
@@ -46,28 +46,29 @@ pub enum SegmentSpanRole {
     Counterexample,
 }
 
-/// 구절에 대한 참조. 같은 구절도 대화 구간마다 역할이 다를 수 있다.
+/// 주장에 대한 참조. 같은 주장도 대화 구간마다 역할이 다를 수 있다.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct SegmentSpan {
-    span_id: SpanId,
-    role: SegmentSpanRole,
+pub struct SegmentClaim {
+    claim_id: ClaimId,
+    role: SegmentClaimRole,
 }
 
-impl SegmentSpan {
-    pub const fn new(span_id: SpanId, role: SegmentSpanRole) -> Self {
-        Self { span_id, role }
+impl SegmentClaim {
+    pub const fn new(claim_id: ClaimId, role: SegmentClaimRole) -> Self {
+        Self { claim_id, role }
     }
 
-    pub fn span_id(&self) -> SpanId {
-        self.span_id
+    pub fn claim_id(&self) -> ClaimId {
+        self.claim_id
     }
 
-    pub fn role(&self) -> SegmentSpanRole {
+    pub fn role(&self) -> SegmentClaimRole {
         self.role
     }
 }
 
-/// 하나의 목표를 중심으로 대화의 진행 상황과 근거 구절을 묶은 구간.
+/// 하나의 목표를 중심으로 대화의 진행 상황과 원문, 주장을 묶은 구간.
+/// 구간에 속한 원문과 각 주장의 근거 원문은 독립적으로 관리한다.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Segment {
     id: SegmentId,
@@ -75,19 +76,26 @@ pub struct Segment {
     goal: String,
     progress: Option<String>,
     open_question: Option<String>,
-    spans: Vec<SegmentSpan>,
+    sources: Vec<SourceId>,
+    claims: Vec<SegmentClaim>,
 }
 
 impl Segment {
-    /// 목표와 첫 구절을 지정해 새 대화 구간을 연다.
+    /// 목표와 첫 원문, 첫 주장을 지정해 새 대화 구간을 연다.
     pub fn new(
         id: SegmentId,
         goal: impl Into<String>,
-        first_span: SegmentSpan,
+        first_source: SourceId,
+        first_claim: SegmentClaim,
     ) -> Result<Self, SegmentError> {
         let goal = goal.into();
         Self::validate_goal(&goal)?;
-        Ok(Self::from_validated_parts(id, goal, vec![first_span]))
+        Ok(Self::from_validated_parts(
+            id,
+            goal,
+            vec![first_source],
+            vec![first_claim],
+        ))
     }
 
     fn validate_goal(goal: &str) -> Result<(), SegmentContentError> {
@@ -98,14 +106,20 @@ impl Segment {
     }
 
     /// 일반 생성과 분할·병합 모두 새 목표에 맞춰 진행 상황과 남은 질문을 비운다.
-    fn from_validated_parts(id: SegmentId, goal: String, spans: Vec<SegmentSpan>) -> Self {
+    fn from_validated_parts(
+        id: SegmentId,
+        goal: String,
+        sources: Vec<SourceId>,
+        claims: Vec<SegmentClaim>,
+    ) -> Self {
         Self {
             id,
             state: SegmentState::Open,
             goal,
             progress: None,
             open_question: None,
-            spans,
+            sources,
+            claims,
         }
     }
 
@@ -129,8 +143,12 @@ impl Segment {
         self.open_question.as_deref()
     }
 
-    pub fn spans(&self) -> &[SegmentSpan] {
-        &self.spans
+    pub fn sources(&self) -> &[SourceId] {
+        &self.sources
+    }
+
+    pub fn claims(&self) -> &[SegmentClaim] {
+        &self.claims
     }
 
     /// 열린 구간을 종료한다. 진행 상황과 남은 질문은 그대로 보존한다.
@@ -146,18 +164,29 @@ impl Segment {
         Ok(())
     }
 
-    /// 구절을 맨 뒤에 추가한다. 같은 구간에서는 역할이 달라도 구절 식별자가 중복될 수 없다.
-    pub fn add_span(&mut self, span: SegmentSpan) -> Result<(), SegmentError> {
+    /// 구간에 직접 소속될 원문을 맨 뒤에 추가한다.
+    pub fn add_source(&mut self, source_id: SourceId) -> Result<(), SegmentError> {
         self.ensure_editable()?;
-        if self
-            .spans
-            .iter()
-            .any(|existing| existing.span_id == span.span_id)
-        {
-            return Err(SegmentContentError::DuplicateSpan(span.span_id).into());
+        if self.sources.contains(&source_id) {
+            return Err(SegmentContentError::DuplicateSource(source_id).into());
         }
 
-        self.spans.push(span);
+        self.sources.push(source_id);
+        Ok(())
+    }
+
+    /// 주장과 역할을 맨 뒤에 추가한다. 역할이 달라도 같은 주장은 한 번만 연결할 수 있다.
+    pub fn add_claim(&mut self, claim: SegmentClaim) -> Result<(), SegmentError> {
+        self.ensure_editable()?;
+        if self
+            .claims
+            .iter()
+            .any(|existing| existing.claim_id == claim.claim_id)
+        {
+            return Err(SegmentContentError::DuplicateClaim(claim.claim_id).into());
+        }
+
+        self.claims.push(claim);
         Ok(())
     }
 

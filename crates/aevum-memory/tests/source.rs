@@ -26,10 +26,10 @@ fn source_preserves_identity_and_metadata() {
     assert_eq!(source.metadata(), &metadata);
 }
 
-// 본문에 공백, 줄바꿈, 한글, 결합 문자, 이모지가 섞여도 입력한 UTF-8 바이트가 그대로 유지된다.
+// 한 발화에 문장, 인용문, 코드가 섞여도 공백과 줄바꿈, 결합 문자, 이모지를 포함한 본문 전체가 그대로 유지된다.
 #[test]
 fn source_preserves_body_bytes() {
-    let body = "  원문\r\n\tCafe\u{301} 🦀  \n";
+    let body = "  예시를 보자. “값을 저장해.”\r\n\tsave(\"Cafe\u{301} 🦀\")  \n";
     let source = Source::new(SourceId::new(102), Speaker::User, body, metadata(8));
 
     assert_eq!(source.body().as_bytes(), body.as_bytes());
