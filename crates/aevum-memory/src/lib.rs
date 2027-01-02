@@ -5,10 +5,12 @@ mod domain;
 mod infra;
 
 pub use application::context::ConversationContext;
+pub use application::embedding::{Embedding, EmbeddingError};
 pub use application::ingestion::{Ingestion, IngestionError, Receipt};
 pub use application::ports::{
-    ClaimReadError, ClaimReader, ConversationReader, KeywordSearch, KeywordSearchError,
+    ClaimReadError, ClaimReader, ConversationReader, Embedder, KeywordSearch, KeywordSearchError,
     SegmentReadError, SegmentReader, SourceReadError, SourceReader, SourceStore, SourceWrite,
+    VectorSearch, VectorSearchError,
 };
 pub use application::processing::{ProcessingJob, ProcessingStage};
 pub use application::retrieval::{
