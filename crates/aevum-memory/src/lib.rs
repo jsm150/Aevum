@@ -7,8 +7,8 @@ mod infra;
 pub use application::context::ConversationContext;
 pub use application::ingestion::{Ingestion, IngestionError, Receipt};
 pub use application::ports::{
-    ClaimReadError, ClaimReader, ConversationReader, SegmentReadError, SegmentReader,
-    SourceReadError, SourceReader, SourceStore, SourceWrite,
+    ClaimReadError, ClaimReader, ConversationReader, KeywordSearch, KeywordSearchError,
+    SegmentReadError, SegmentReader, SourceReadError, SourceReader, SourceStore, SourceWrite,
 };
 pub use application::processing::{ProcessingJob, ProcessingStage};
 pub use application::retrieval::{

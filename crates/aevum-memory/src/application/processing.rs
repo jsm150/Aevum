@@ -1,4 +1,4 @@
-//! 원문을 구조화하고 검색 색인에 반영하는 비동기 작업을 정의한다.
+//! 원문 분석과 임베딩 생성을 위한 비동기 작업을 정의한다.
 
 use crate::domain::source::SourceId;
 
@@ -7,8 +7,8 @@ use crate::domain::source::SourceId;
 pub enum ProcessingStage {
     /// 원문과 대화 문맥을 분석해 구간과 주장 등의 후보를 추출한다.
     AnalyzeSource,
-    /// 원문을 검색할 수 있도록 색인을 갱신한다.
-    IndexSource,
+    /// 의미 검색에 사용할 원문 임베딩을 생성한다.
+    EmbedSource,
 }
 
 /// 원문을 식별자로 참조하는 비동기 작업.
@@ -37,7 +37,7 @@ impl ProcessingJob {
         self.stage
     }
 
-    /// 같은 원문을 다른 처리 규칙으로 다시 분석하거나 색인할 때 구분하는 버전.
+    /// 같은 원문을 다시 분석하거나 임베딩을 다시 생성할 때 처리 규칙을 구분하는 버전.
     pub fn pipeline_version(&self) -> u64 {
         self.pipeline_version
     }
