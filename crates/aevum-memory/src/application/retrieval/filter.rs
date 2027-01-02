@@ -113,7 +113,7 @@ impl SearchFilter {
             .is_some_and(|original| original.id() == id && self.matches_scope(original, speaker))
     }
 
-    fn matches_scope(&self, source: &Source, speaker: Option<Speaker>) -> bool {
+    pub(super) fn matches_scope(&self, source: &Source, speaker: Option<Speaker>) -> bool {
         let metadata = source.metadata();
         speaker.is_none_or(|required| source.speaker() == required)
             && self

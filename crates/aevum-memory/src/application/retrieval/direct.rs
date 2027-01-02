@@ -1,13 +1,12 @@
 //! 명시한 원문, 주장, 구간 ID를 첫 등장 순서대로 검색한다.
 
-use std::{
-    collections::{HashMap, HashSet},
-    hash::Hash,
-};
+use std::collections::HashMap;
 
 use thiserror::Error;
 
-use super::{SearchFilter, SearchHit, rank_claims, rank_segments, rank_sources};
+use super::{
+    SearchFilter, SearchHit, rank_claims, rank_segments, rank_sources, source_ids, unique_ids,
+};
 use crate::{
     application::ports::{
         ClaimReadError, ClaimReader, SegmentReadError, SegmentReader, SourceReadError, SourceReader,
@@ -19,7 +18,7 @@ use crate::{
     },
 };
 
-/// 직접 참조한 대상이나 필터 판정에 필요한 원문이 없거나 저장소 조회에 실패한 경우.
+/// 참조 검색 과정에서 원문, 주장, 구간이 누락되거나 저장소 조회에 실패한 경우.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum DirectSearchError {
     #[error(transparent)]
@@ -118,15 +117,6 @@ pub async fn search_segments_by_id(
         filter,
         limit,
     ))
-}
-
-fn unique_ids<Id: Copy + Eq + Hash>(ids: impl Iterator<Item = Id>) -> Vec<Id> {
-    let mut seen = HashSet::new();
-    ids.filter(|id| seen.insert(*id)).collect()
-}
-
-fn source_ids(ids: impl Iterator<Item = SourceId>, filter: &SearchFilter) -> Vec<SourceId> {
-    unique_ids(ids.filter(|&id| id != filter.current_source_id))
 }
 
 // 필터 판정에 필요한 연결 원문이 하나라도 누락되면 조회 오류를 그대로 전달한다.

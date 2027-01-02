@@ -2,6 +2,7 @@
 
 mod direct;
 mod filter;
+mod reverse;
 
 use std::{collections::HashSet, hash::Hash, num::NonZeroUsize};
 
@@ -9,6 +10,10 @@ pub use direct::{
     DirectSearchError, search_claims_by_id, search_segments_by_id, search_sources_by_id,
 };
 pub use filter::SearchFilter;
+pub use reverse::{
+    ReverseSearchError, ReverseSearchHit, search_claims_by_sources, search_segments_by_claims,
+    search_segments_by_sources,
+};
 
 use crate::domain::{
     claim::{Claim, ClaimId},
@@ -24,6 +29,16 @@ pub struct SearchHit<Id> {
     pub rank: NonZeroUsize,
     /// 검색 방식이 반환한 원점수. 점수가 없는 방식은 비워 둔다.
     pub score: Option<f32>,
+}
+
+// 직접 조회와 역참조 모두 입력에서 처음 등장한 순서를 유지한다.
+fn unique_ids<Id: Copy + Eq + Hash>(ids: impl Iterator<Item = Id>) -> Vec<Id> {
+    let mut seen = HashSet::new();
+    ids.filter(|id| seen.insert(*id)).collect()
+}
+
+fn source_ids(ids: impl Iterator<Item = SourceId>, filter: &SearchFilter) -> Vec<SourceId> {
+    unique_ids(ids.filter(|&id| id != filter.current_source_id))
 }
 
 /// 검색 알고리즘이 정한 순서대로 원문 후보를 걸러 최대 `limit`건에 순위를 매긴다.

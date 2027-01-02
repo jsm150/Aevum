@@ -7,7 +7,7 @@ use aevum_memory::{
     SegmentReader, Source, SourceId, SourceReadError, SourceReader,
 };
 
-/// 직접 참조 검색에서 저장소에 실제로 요청한 ID 목록.
+/// 검색 과정에서 저장소에 일괄 조회를 요청한 ID 목록.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum Batch {
     Sources(Vec<SourceId>),

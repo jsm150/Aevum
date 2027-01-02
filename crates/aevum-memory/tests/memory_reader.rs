@@ -2,6 +2,8 @@
 
 #[path = "memory_reader/direct.rs"]
 mod direct;
+#[path = "memory_reader/reverse.rs"]
+mod reverse;
 #[path = "memory_reader/store.rs"]
 mod store;
 
